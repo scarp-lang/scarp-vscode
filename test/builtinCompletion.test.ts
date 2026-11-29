@@ -49,7 +49,10 @@ test('prefix matching is case-sensitive and does not advertise arbitrary functio
   }
   assert.equal(scarpBuiltinCompletionAt('t', 1), undefined,
     'At least two characters avoid noisy single-letter suggestions');
-  assert.equal(scarpBuiltinCompletionAt('te', 2)?.matches.length, 10);
+  const matches = scarpBuiltinCompletionAt('te', 2)?.matches.map(item => item.name) ?? [];
+  assert.equal(matches.filter(name => name.startsWith('text_')).length, 10);
+  assert.equal(matches.filter(name => name.startsWith('tensor_')).length, 11);
+  assert.equal(matches.length, 21);
 });
 
 test('completion ranges are UTF-16 correct and bounded', () => {
