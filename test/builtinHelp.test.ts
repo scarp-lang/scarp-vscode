@@ -95,7 +95,25 @@ const versions: Record<string, string> = {
   array_set: 'v0.0.6-alpha.18',
   array_concat: 'v0.0.7-alpha.1',
   integer_hcf: 'v0.0.7-alpha.1',
-  softplus: 'v0.0.7-alpha.1'
+  softplus: 'v0.0.7-alpha.1',
+  matmul: 'v0.0.7-alpha.5',
+  tensor_reshape: 'v0.0.7-alpha.5',
+  tensor_broadcast: 'v0.0.7-alpha.5',
+  tensor_transpose: 'v0.0.7-alpha.5',
+  tensor_concat: 'v0.0.7-alpha.5',
+  tensor_sum: 'v0.0.7-alpha.5',
+  tensor_sum_axis: 'v0.0.7-alpha.5',
+  tensor_value_grad: 'v0.0.7-alpha.5',
+  value_grad: 'v0.0.7-alpha.5',
+  tensor_sgd: 'v0.0.7-alpha.5',
+  tensor_adam_init: 'v0.0.7-alpha.5',
+  tensor_adam: 'v0.0.7-alpha.5',
+  tensor_adamw: 'v0.0.7-alpha.5',
+  to_u8: 'v0.0.7-alpha.5',
+  to_i128: 'v0.0.7-alpha.5',
+  wrapping_add: 'v0.0.7-alpha.5',
+  saturating_add: 'v0.0.7-alpha.5',
+  overflowing_add: 'v0.0.7-alpha.5'
 };
 
 test('every shipped numerical built-in has a bounded and versioned hover signature', () => {
@@ -311,4 +329,29 @@ test('hover rejects digit-leading, qualified and multiline declaration names', (
     'integer_gcd');
   assert.equal(scarpBuiltinAt('integer_gcd(2, 4)', 2, '', '// module.\n')?.help.name,
     'integer_gcd');
+});
+
+test('published 0.0.7-alpha.5 tensor and fixed-width editor help respects source contexts', () => {
+  for (const name of ["matmul","tensor_reshape","tensor_broadcast","tensor_transpose","tensor_concat","tensor_sum","tensor_sum_axis","tensor_value_grad","value_grad","tensor_sgd","tensor_adam_init","tensor_adam","tensor_adamw","to_u8","to_i128","wrapping_add","saturating_add","overflowing_add"]) {
+    const source = 'bind value = ' + name + '(input);';
+    const at = source.indexOf(name);
+    const help = scarpBuiltinAt(source, at + 2)?.help;
+    assert.equal(help?.name, name);
+    assert.equal(help?.introduced, 'v0.0.7-alpha.5');
+    assert.ok(help.signature.length > name.length);
+    assert.ok(help.constraints.length > 30);
+    for (const blocked of [
+      '// ' + name + '(input)',
+      'module.' + name + '(input)',
+      'funcra ' + name + '(input: integer) {',
+      'print("' + name + '(input)");'
+    ]) {
+      assert.equal(scarpBuiltinAt(blocked, blocked.indexOf(name) + 2), undefined, blocked);
+    }
+  }
+  assert.match(scarpBuiltinAt('tensor_reshape(x, 2, 2)', 5)!.help.constraints,
+    /same|exactly the original number/);
+  assert.match(scarpBuiltinAt('wrapping_add(x, y)', 4)!.help.constraints, /same fixed-width/);
+  assert.match(scarpBuiltinAt('tensor_adamw(w, g, s, 0.1, 0.01)', 4)!.help.constraints,
+    /checkpoint/);
 });

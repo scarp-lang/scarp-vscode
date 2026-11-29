@@ -4,7 +4,7 @@ import { scarpBuiltinCompletionAt } from '../src/builtinCompletion';
 import { PUBLISHED_SCARP_BUILTINS } from '../src/builtinHelp';
 
 test('all published builtins are discoverable with typed prefixes', () => {
-  assert.equal(PUBLISHED_SCARP_BUILTINS.length, 93);
+  assert.equal(PUBLISHED_SCARP_BUILTINS.length, 111);
   for (const builtIn of PUBLISHED_SCARP_BUILTINS) {
     const line = 'bind result = ' + builtIn.name;
     const hint = scarpBuiltinCompletionAt(line, line.length);
@@ -214,4 +214,18 @@ test('completion uses previous source tokens across whitespace and comments', ()
   assert.equal(scarpBuiltinCompletionAt('123integer_gc', 13), undefined);
   assert.equal(scarpBuiltinCompletionAt('Type::integer_gc', 16), undefined);
   assert.equal(scarpBuiltinCompletionAt('integer_gc', 10, ' '.repeat(16384)), undefined);
+});
+
+test('published tensor and fixed-width builtins appear in prefix completion', () => {
+  for (const [prefix, expected] of [
+    ['tensor_res', 'tensor_reshape'],
+    ['tensor_adam', 'tensor_adam'],
+    ['wrapping_a', 'wrapping_add'],
+    ['overflowing_a', 'overflowing_add'],
+    ['to_i12', 'to_i128']
+  ]) {
+    const line = 'bind answer = ' + prefix;
+    const found = scarpBuiltinCompletionAt(line, line.length);
+    assert.ok(found?.matches.some(match => match.name === expected), expected);
+  }
 });
