@@ -169,7 +169,7 @@ test('queued callbacks from replaced watchers cannot invalidate a newer check', 
 
   oldSourceEvent(watchedFile);
   oldManifestEvent(path.join(root, 'scarp.project'));
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
   events[2].changed(watchedFile);
   assert.deepEqual(changes, ['new']);
   watchers.dispose();
@@ -186,16 +186,16 @@ test('watcher callbacks ignore escaped paths and synchronous setup events', () =
     return { dispose: () => changed(path.join(directory, 'src', 'main.srp')) };
   }, () => {});
   watchers.track(root, 'owner', file => changes.push(file), baseline);
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
   watchers.dispose();
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
 
   const events: EventWatch[] = [];
   const active = new ProjectWatchRegistry(factory(events), () => {});
   active.track(root, 'owner', file => changes.push(file), baseline);
   events[0].changed(outside);
   events[0].changed(path.join(root, '..', 'another-project', 'main.srp'));
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
   events[0].changed(path.join(root, 'src', 'main.srp'));
   assert.deepEqual(changes, [path.join(root, 'src', 'main.srp')]);
   active.dispose();
@@ -221,7 +221,7 @@ test('failed replacement preserves its original active watcher generation', () =
   assert.equal(events[1].disposed, false);
   assert.equal(events[2].disposed, true);
   events[2].changed(filename);
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
   events[0].changed(filename);
   assert.deepEqual(changes, ['original']);
   watchers.dispose();
@@ -246,7 +246,7 @@ test('a failed disposer cannot leave remaining watchers or callbacks active', ()
   assert.deepEqual(disposed, ['**/*.srp', '{scarp.project,Scarp.project}']);
   callbacks[0](path.join(root, 'main.srp'));
   callbacks[1](path.join(root, 'scarp.project'));
-  assert.deepEqual(changes, []);
+  assert.equal(changes.length, 0);
 });
 
 test('eviction notification failure releases the staged watcher generation', () => {
