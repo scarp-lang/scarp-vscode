@@ -7,9 +7,14 @@ import { DiagnosticOwners } from '../src/problemOwners';
 
 const baseline = new Map([['Scarp.project', 'verified']]);
 
-type EventWatch = { pattern: string; changed: (filename: string) => void; disposed: boolean };
+type EventWatch = {
+  pattern: string;
+  changed: (filename: string, directoryRenamed?: boolean) => void;
+  disposed: boolean;
+};
 function factory(events: EventWatch[]) {
-  return (_root: string, pattern: string, changed: (filename: string) => void): WatchDisposable => {
+  return (_root: string, pattern: string,
+    changed: (filename: string, directoryRenamed?: boolean) => void): WatchDisposable => {
     const record = { pattern, changed, disposed: false };
     events.push(record);
     return { dispose: () => { record.disposed = true; } };
@@ -255,4 +260,23 @@ test('eviction notification failure releases the staged watcher generation', () 
   assert.equal(events.length, 4);
   assert.ok(events.every(event => event.disposed));
   assert.doesNotThrow(() => watchers.dispose());
+});
+
+test('native directory rename events reach only the active watch generation', () => {
+  const events: EventWatch[] = [];
+  const root = path.resolve('directory-rename-project');
+  const notifications: string[] = [];
+  const registry = new ProjectWatchRegistry(factory(events), () => {});
+  registry.track(root, 'old', (_filename, directoryRenamed) => {
+    notifications.push('old:' + String(directoryRenamed));
+  }, baseline);
+  registry.track(root, 'new', (_filename, directoryRenamed) => {
+    notifications.push('new:' + String(directoryRenamed));
+  }, baseline);
+  const directory = path.join(root, 'src', 'shared');
+  events[0].changed(directory, true);
+  events[2].changed(directory, true);
+  events[2].changed(directory);
+  assert.deepEqual(notifications, ['new:true', 'new:false']);
+  registry.dispose();
 });

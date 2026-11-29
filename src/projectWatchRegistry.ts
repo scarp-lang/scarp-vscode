@@ -7,7 +7,8 @@ import {
 
 export interface WatchDisposable { dispose(): void }
 export type SourceWatchFactory = (
-  root: string, pattern: string, changed: (filename: string) => void
+  root: string, pattern: string,
+  changed: (filename: string, directoryRenamed?: boolean) => void
 ) => WatchDisposable;
 
 interface TrackedProject {
@@ -39,7 +40,8 @@ export class ProjectWatchRegistry implements WatchDisposable {
   }
 
   track(
-    root: string, owner: string, changed: (filename: string) => void,
+    root: string, owner: string,
+    changed: (filename: string, directoryRenamed?: boolean) => void,
     snapshot: ProjectDiskSnapshot
   ): void {
     const key = path.resolve(root);
@@ -53,10 +55,10 @@ export class ProjectWatchRegistry implements WatchDisposable {
     // belongs to its exact verification generation, not merely its root:
     // otherwise an old event can clear freshly reverified diagnostics.
     // Ignore synchronous events from partially constructed watchers too.
-    const guardedChange = (filename: string): void => {
+    const guardedChange = (filename: string, directoryRenamed = false): void => {
       if (candidate.active && this.tracked.get(key) === candidate &&
           isWithinProject(key, filename)) {
-        changed(filename);
+        changed(filename, directoryRenamed);
       }
     };
     try {

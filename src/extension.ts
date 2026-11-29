@@ -428,7 +428,8 @@ async function projectDirectory(provided?: vscode.Uri): Promise<{
 async function verifyProject(
   explicit: vscode.Uri | undefined, output: vscode.OutputChannel,
   diagnostics: vscode.DiagnosticCollection, owners: DiagnosticOwners<vscode.Diagnostic>,
-  projectMonitors: ProjectWatchRegistry, onSourceChanged: (filename: string) => void
+  projectMonitors: ProjectWatchRegistry,
+  onSourceChanged: (filename: string, directoryRenamed?: boolean) => void
 ): Promise<void> {
   const project = await projectDirectory(explicit);
   if (!project) { return; }
@@ -1484,12 +1485,14 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           native = nativeWatch(root, { recursive: true }, (event, filename) => {
             const relative = filename?.toString();
-            // A folder rename can invalidate imported files even when its
-            // own name does not have a .srp extension.
+            // A folder rename can remove a whole tree of imported modules.
+            // Explicitly signal it because extensionless paths are otherwise
+            // ignored by the source-change tracker.
+            const directoryRenamed = Boolean(relative && event === 'rename' &&
+              !path.extname(relative) && !isProjectManifestName(relative));
             if (!relative || path.extname(relative).toLowerCase() === '.srp' ||
-                isProjectManifestName(relative) ||
-                (event === 'rename' && !path.extname(relative))) {
-              changed(path.join(root, relative || 'Scarp.project'));
+                isProjectManifestName(relative) || directoryRenamed) {
+              changed(path.join(root, relative || 'Scarp.project'), directoryRenamed);
             }
           });
           native.on('error', error => {
@@ -1511,10 +1514,10 @@ export function activate(context: vscode.ExtensionContext): void {
       applyProblems(diagnostics, owners.replace(owner, new Map()));
     }
   );
-  const invalidateProject = (filename: string): void => {
-    // Only Scarp source and the project manifest affect static compilation.
-    // Other files, and changes in sibling projects, must not stop a check.
-    if (path.extname(filename).toLowerCase() === '.srp' ||
+  const invalidateProject = (filename: string, directoryRenamed = false): void => {
+    // Source, manifests, test input and native directory renames can affect
+    // verified projects; unrelated files and sibling projects cannot.
+    if (directoryRenamed || path.extname(filename).toLowerCase() === '.srp' ||
         path.extname(filename).toLowerCase() === '.stdin' ||
         isProjectManifestName(path.basename(filename))) {
       for (const [root, controller] of activeProjectCheckAborts) {
@@ -1524,7 +1527,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (isWithinProject(root, filename)) { controller.abort(); }
       }
     }
-    for (const owner of projectChanges.changed(filename)) {
+    for (const owner of projectChanges.changed(filename, directoryRenamed)) {
       projectMonitors.stopOwner(owner);
       applyProblems(diagnostics, owners.replace(owner, new Map()));
     }

@@ -109,3 +109,26 @@ test('manifest and source filename matching is case independent', () => {
   assert.equal(watch.isCurrent(), false);
   watch.dispose();
 });
+
+test('explicit directory rename events invalidate imported module trees', () => {
+  const tracker = new ProjectChangeTracker();
+  const watch = tracker.watch(root);
+  tracker.completedVerification(root, 'manifest');
+  const renamed = path.join(root, 'src', 'helpers');
+  assert.deepEqual(tracker.changed(renamed), []);
+  assert.equal(watch.isCurrent(), true);
+  assert.deepEqual(tracker.changed(renamed, true), ['manifest']);
+  assert.equal(watch.isCurrent(), false);
+  assert.deepEqual(tracker.changed(renamed, true), []);
+  watch.dispose();
+});
+
+test('directory rename outside a project leaves its verification intact', () => {
+  const tracker = new ProjectChangeTracker();
+  const watch = tracker.watch(root);
+  tracker.completedVerification(root, 'manifest');
+  assert.deepEqual(tracker.changed(path.join(sibling, 'src', 'helpers'), true), []);
+  assert.equal(watch.isCurrent(), true);
+  assert.deepEqual(tracker.changed(source), ['manifest']);
+  watch.dispose();
+});
