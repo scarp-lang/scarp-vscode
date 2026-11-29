@@ -52,12 +52,15 @@ export class ProjectChangeTracker {
    * the meaning of errors in a different imported file.
    */
   changed(filename: string): string[] {
-    for (const session of this.sessions) {
-      if (isWithinProject(session.root, filename)) { session.stale = true; }
-    }
+    // A README, build artifact, or unrelated editor buffer cannot change
+    // static Scarp verification. Apply the same source filter to in-flight
+    // sessions as to completed results; otherwise harmless saves abort checks.
     const relevant = path.extname(filename).toLowerCase() === '.srp' ||
       isProjectManifestName(path.basename(filename));
     if (!relevant) { return []; }
+    for (const session of this.sessions) {
+      if (isWithinProject(session.root, filename)) { session.stale = true; }
+    }
     const owners: string[] = [];
     for (const [root, owner] of this.completed) {
       if (!isWithinProject(root, filename)) { continue; }

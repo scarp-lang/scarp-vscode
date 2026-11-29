@@ -80,3 +80,32 @@ test('a project edit preserves independent verification owners and siblings', ()
     ['standalone.srp', []]
   ]);
 });
+
+test('unrelated edits do not invalidate a verification already in flight', () => {
+  const tracker = new ProjectChangeTracker();
+  const watch = tracker.watch(root);
+  tracker.completedVerification(root, 'manifest');
+  for (const filename of [
+    path.join(root, 'README.md'),
+    path.join(root, 'dist', 'main.js'),
+    path.join(root, 'tests', 'input.stdin'),
+    path.join(root, 'src', '.cache')
+  ]) {
+    assert.deepEqual(tracker.changed(filename), []);
+    assert.equal(watch.isCurrent(), true);
+  }
+  // A real source change must still invalidate both the active and completed
+  // verification even when harmless editor changes preceded it.
+  assert.deepEqual(tracker.changed(source), ['manifest']);
+  assert.equal(watch.isCurrent(), false);
+  watch.dispose();
+});
+
+test('manifest and source filename matching is case independent', () => {
+  const tracker = new ProjectChangeTracker();
+  const watch = tracker.watch(root);
+  tracker.completedVerification(root, 'manifest');
+  assert.deepEqual(tracker.changed(path.join(root, 'MODULE.SRP')), ['manifest']);
+  assert.equal(watch.isCurrent(), false);
+  watch.dispose();
+});

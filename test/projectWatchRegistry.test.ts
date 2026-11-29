@@ -148,3 +148,111 @@ test('concurrent reconciliations share one filesystem scan', async () => {
   assert.equal(reads, 1);
   watchers.dispose();
 });
+
+test('queued callbacks from replaced watchers cannot invalidate a newer check', () => {
+  const events: EventWatch[] = [];
+  const changes: string[] = [];
+  const root = path.resolve('reverified-project');
+  const watchedFile = path.join(root, 'src', 'main.srp');
+  const watchers = new ProjectWatchRegistry(factory(events), () => {});
+  watchers.track(root, 'first', () => changes.push('first'), baseline);
+  const oldSourceEvent = events[0].changed;
+  const oldManifestEvent = events[1].changed;
+  watchers.track(root, 'new', () => changes.push('new'), baseline);
+  assert.equal(events[0].disposed, true);
+  assert.equal(events[1].disposed, true);
+
+  oldSourceEvent(watchedFile);
+  oldManifestEvent(path.join(root, 'scarp.project'));
+  assert.deepEqual(changes, []);
+  events[2].changed(watchedFile);
+  assert.deepEqual(changes, ['new']);
+  watchers.dispose();
+  events[2].changed(watchedFile);
+  assert.deepEqual(changes, ['new']);
+});
+
+test('watcher callbacks ignore escaped paths and synchronous setup events', () => {
+  const changes: string[] = [];
+  const root = path.resolve('monitored-project');
+  const outside = path.resolve('another-project', 'main.srp');
+  const watchers = new ProjectWatchRegistry((directory, _pattern, changed) => {
+    changed(path.join(directory, 'src', 'main.srp'));
+    return { dispose: () => changed(path.join(directory, 'src', 'main.srp')) };
+  }, () => {});
+  watchers.track(root, 'owner', file => changes.push(file), baseline);
+  assert.deepEqual(changes, []);
+  watchers.dispose();
+  assert.deepEqual(changes, []);
+
+  const events: EventWatch[] = [];
+  const active = new ProjectWatchRegistry(factory(events), () => {});
+  active.track(root, 'owner', file => changes.push(file), baseline);
+  events[0].changed(outside);
+  events[0].changed(path.join(root, '..', 'another-project', 'main.srp'));
+  assert.deepEqual(changes, []);
+  events[0].changed(path.join(root, 'src', 'main.srp'));
+  assert.deepEqual(changes, [path.join(root, 'src', 'main.srp')]);
+  active.dispose();
+});
+
+test('failed replacement preserves its original active watcher generation', () => {
+  const events: EventWatch[] = [];
+  const changes: string[] = [];
+  let failManifest = false;
+  const watchers = new ProjectWatchRegistry((root, pattern, changed) => {
+    if (failManifest && pattern === '{scarp.project,Scarp.project}') {
+      throw new Error('manifest watcher unavailable');
+    }
+    return factory(events)(root, pattern, changed);
+  }, () => {});
+  const root = path.resolve('original-project');
+  const filename = path.join(root, 'main.srp');
+  watchers.track(root, 'first', () => changes.push('original'), baseline);
+  failManifest = true;
+  assert.throws(() => watchers.track(root, 'second',
+    () => changes.push('replacement'), baseline), /manifest watcher unavailable/);
+  assert.equal(events[0].disposed, false);
+  assert.equal(events[1].disposed, false);
+  assert.equal(events[2].disposed, true);
+  events[2].changed(filename);
+  assert.deepEqual(changes, []);
+  events[0].changed(filename);
+  assert.deepEqual(changes, ['original']);
+  watchers.dispose();
+});
+
+test('a failed disposer cannot leave remaining watchers or callbacks active', () => {
+  const changes: string[] = [];
+  const disposed: string[] = [];
+  const callbacks: Array<(filename: string) => void> = [];
+  const watchers = new ProjectWatchRegistry((_root, pattern, changed) => {
+    callbacks.push(changed);
+    return {
+      dispose: () => {
+        disposed.push(pattern);
+        if (pattern === '**/*.srp') { throw new Error('failed close'); }
+      }
+    };
+  }, () => {});
+  const root = path.resolve('error-project');
+  watchers.track(root, 'owner', () => changes.push('stale'), baseline);
+  assert.doesNotThrow(() => watchers.dispose());
+  assert.deepEqual(disposed, ['**/*.srp', '{scarp.project,Scarp.project}']);
+  callbacks[0](path.join(root, 'main.srp'));
+  callbacks[1](path.join(root, 'scarp.project'));
+  assert.deepEqual(changes, []);
+});
+
+test('eviction notification failure releases the staged watcher generation', () => {
+  const events: EventWatch[] = [];
+  const watchers = new ProjectWatchRegistry(factory(events), () => {
+    throw new Error('eviction callback failed');
+  }, 1);
+  watchers.track('first-root', 'first', () => {}, baseline);
+  assert.throws(() => watchers.track('second-root', 'second', () => {}, baseline),
+    /eviction callback failed/);
+  assert.equal(events.length, 4);
+  assert.ok(events.every(event => event.disposed));
+  assert.doesNotThrow(() => watchers.dispose());
+});
