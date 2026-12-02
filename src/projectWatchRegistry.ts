@@ -118,6 +118,9 @@ export class ProjectWatchRegistry implements WatchDisposable {
   private async reconcileOnce(): Promise<number> {
     let invalidated = 0;
     for (const [root, item] of [...this.tracked.entries()]) {
+      // Earlier snapshot awaits can yield to workspace removal, disposal,
+      // eviction or a fresh verification. Do not even read a retired root.
+      if (this.tracked.get(root) !== item) { continue; }
       let current = false;
       try {
         current = sameProjectDisk(item.snapshot, await this.readSnapshot(root));

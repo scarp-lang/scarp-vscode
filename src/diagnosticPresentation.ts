@@ -25,6 +25,13 @@ export interface ScarpEditorRange {
   readonly end: ScarpEditorPosition;
 }
 
+/** Advance by one Unicode scalar, not one UTF-16 code unit. */
+function nextScalarBoundary(text: string, offset: number): number {
+  const point = text.codePointAt(offset);
+  if (point === undefined) return offset;
+  return Math.min(text.length, offset + (point > 0xffff ? 2 : 1));
+}
+
 function editorLineIndex(requested: number, total: number): number {
   return Math.min(requested - 1, total - 1);
 }
@@ -58,17 +65,19 @@ export function scarpSpanToEditorRange(
   const startColumn = Math.min(
     utf16OffsetForScalarColumn(startText, span.column), startText.length
   );
-  const candidateEndLine = editorLineIndex(
+  // A line without an end column cannot describe an exact multiline span.
+  // Fall back to a scalar at the start rather than guessing an end location.
+  const candidateEndLine = span.endColumn === undefined ? startLine : editorLineIndex(
     span.endLine ?? span.line, document.lineCount
   );
   const endLine = Math.max(startLine, candidateEndLine);
   const endText = endLine === startLine
     ? startText : document.lineAt(endLine).text;
-  const candidateEndColumn = span.endColumn === undefined
-    ? Math.min(startColumn + 1, endText.length)
+  const candidateEndColumn = span.endColumn === undefined || candidateEndLine < startLine
+    ? nextScalarBoundary(startText, startColumn)
     : Math.min(utf16OffsetForScalarColumn(endText, span.endColumn), endText.length);
   const endColumn = endLine === startLine && candidateEndColumn <= startColumn
-    ? Math.min(startColumn + 1, startText.length) : candidateEndColumn;
+    ? nextScalarBoundary(startText, startColumn) : candidateEndColumn;
 
   return {
     start: { line: startLine, character: startColumn },

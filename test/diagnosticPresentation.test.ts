@@ -102,3 +102,38 @@ test('equal start and end scalar coordinates highlight a character when availabl
     start: { line: 0, character: 1 }, end: { line: 0, character: 2 }
   });
 });
+
+test('point and backward diagnostics highlight a full supplementary Unicode scalar', () => {
+  const text = document('a😀b');
+  for (const location of [span(1, 2), span(1, 2, 1, 2), span(1, 2, 1, 1)]) {
+    assert.deepEqual(scarpSpanToEditorRange(text, location), {
+      start: { line: 0, character: 1 }, end: { line: 0, character: 3 }
+    });
+  }
+});
+
+test('missing multiline end columns and backward lines never invent a multiline highlight', () => {
+  const text = document('first', '😀second', 'last');
+  for (const location of [span(2, 1, 3), span(2, 1, 1, 5)]) {
+    assert.deepEqual(scarpSpanToEditorRange(text, location), {
+      start: { line: 1, character: 0 }, end: { line: 1, character: 2 }
+    });
+  }
+});
+
+test('fallback spans preserve scalar boundaries at every valid UTF-16 position', () => {
+  const samples = ['😀🚀', 'a😀é𝄞猫', 'नमस्ते', '', 'plain text'];
+  for (const text of samples) {
+    let start = 0;
+    let column = 1;
+    for (const scalar of text) {
+      const range = scarpSpanToEditorRange(document(text), span(1, column++));
+      assert.equal(range?.start.character, start);
+      assert.equal(range?.end.character, start + scalar.length);
+      start += scalar.length;
+    }
+    const eof = scarpSpanToEditorRange(document(text), span(1, column));
+    assert.equal(eof?.start.character, text.length);
+    assert.equal(eof?.end.character, text.length);
+  }
+});

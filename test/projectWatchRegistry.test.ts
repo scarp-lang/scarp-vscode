@@ -280,3 +280,46 @@ test('native directory rename events reach only the active watch generation', ()
   assert.deepEqual(notifications, ['new:true', 'new:false']);
   registry.dispose();
 });
+
+test('reconciliation does not read roots removed while an earlier read is pending', async () => {
+  const reads: string[] = [];
+  const evicted: string[] = [];
+  let release!: (value: Map<string, string>) => void;
+  const pending = new Promise<Map<string, string>>(resolve => { release = resolve; });
+  const watchers = new ProjectWatchRegistry(factory([]),
+    (_root, owner) => evicted.push(owner), 8, async root => {
+      reads.push(root);
+      return reads.length === 1 ? pending : baseline;
+    });
+  watchers.track('first', 'first', () => {}, baseline);
+  watchers.track('removed', 'removed', () => {}, baseline);
+  watchers.track('remaining', 'remaining', () => {}, baseline);
+  const reconciliation = watchers.reconcile();
+  watchers.stopOwner('removed');
+  release(new Map(baseline));
+  assert.equal(await reconciliation, 0);
+  assert.deepEqual(reads, [path.resolve('first'), path.resolve('remaining')]);
+  assert.deepEqual(evicted, []);
+  watchers.dispose();
+});
+
+test('disposed and replaced generations are not read by an earlier reconciliation', async () => {
+  for (const dispose of [true, false]) {
+    const reads: string[] = [];
+    let release!: (value: Map<string, string>) => void;
+    const pending = new Promise<Map<string, string>>(resolve => { release = resolve; });
+    const watchers = new ProjectWatchRegistry(factory([]), () => {}, 8, async root => {
+      reads.push(root);
+      return reads.length === 1 ? pending : baseline;
+    });
+    watchers.track('first', 'first', () => {}, baseline);
+    watchers.track('second', 'old', () => {}, baseline);
+    const reconciliation = watchers.reconcile();
+    if (dispose) watchers.dispose();
+    else watchers.track('second', 'new', () => {}, baseline);
+    release(new Map(baseline));
+    assert.equal(await reconciliation, 0);
+    assert.deepEqual(reads, [path.resolve('first')]);
+    watchers.dispose();
+  }
+});
