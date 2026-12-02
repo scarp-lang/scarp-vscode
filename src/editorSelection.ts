@@ -25,9 +25,6 @@ function strictlyContains(parent: ScarpSpan, child: ScarpSpan): boolean {
   return parent.start <= child.start && child.end <= parent.end &&
     (parent.start < child.start || child.end < parent.end);
 }
-function same(a: ScarpSpan, b: ScarpSpan): boolean {
-  return a.start === b.start && a.end === b.end;
-}
 function validRange(r: ScarpSpan, length: number): boolean {
   return Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) &&
     r.start >= 0 && r.end <= length && r.end >= r.start;
@@ -96,9 +93,13 @@ export function scarpSelectionRangesFromStructure(
       ? options.maxRanges : 0;
   if (!maxRanges) { return []; }
   const candidates: ScarpSelection[] = [];
+  const seen = new Set<string>();
   const add = (span: ScarpSpan) => {
     const found = select(source, span, cursor);
-    if (found && !candidates.some(candidate => same(candidate, found))) {
+    if (!found) return;
+    const key = found.start + ':' + found.end;
+    if (!seen.has(key)) {
+      seen.add(key);
       candidates.push(found);
     }
   };
@@ -138,12 +139,20 @@ export function scarpSelectionRangesFromStructure(
   if (options.includeDocument !== false) {
     add({ start: 0, end: source.length });
   }
-  candidates.sort((a, b) =>
+  // An overlapping region or recovery span must not prevent selection of
+  // the exact literal payload. Only descendants of that payload or ancestors
+  // of the complete literal can participate in the chain at this cursor.
+  const eligible = activeString && activeContent
+    ? candidates.filter(candidate =>
+      (activeContent!.start <= candidate.start && candidate.end <= activeContent!.end) ||
+      (candidate.start <= activeString!.start && activeString!.end <= candidate.end))
+    : candidates;
+  eligible.sort((a, b) =>
     (a.end - a.start) - (b.end - b.start) ||
     a.start - b.start || b.end - a.end);
-  if (!candidates.length) { return []; }
-  const chain: ScarpSelection[] = [candidates[0]];
-  for (const next of candidates.slice(1)) {
+  if (!eligible.length) { return []; }
+  const chain: ScarpSelection[] = [eligible[0]];
+  for (const next of eligible.slice(1)) {
     if (strictlyContains(next, chain[chain.length - 1])) {
       chain.push(next);
       if (chain.length >= maxRanges) { break; }

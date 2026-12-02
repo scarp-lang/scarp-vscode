@@ -97,3 +97,33 @@ test('unterminated strings do not produce falsely closed payload ranges', () => 
     assert.ok(!values(source, source.indexOf(fabricated)).includes(fabricated));
   }
 });
+
+test('selection keeps exact string payload when synthetic recovery spans overlap it', () => {
+  const source = 'bind t = """first\nmiddle\nlast""";';
+  const parsed = scanScarpStructure(source);
+  assert.ok(parsed);
+  const cursor = source.indexOf('first') + 1;
+  const literal = parsed.strings[0];
+  assert.ok(literal);
+  // Simulate a partially recovered region crossing the opening delimiter.
+  // Consumers must reject this candidate rather than losing the payload.
+  const overlapping = { start: literal.start - 2, end: cursor + 1 };
+  const synthetic = { ...parsed, comments: [overlapping, overlapping] };
+  const selections = scarpSelectionRangesFromStructure(source, synthetic, cursor)
+    .map(span => source.slice(span.start, span.end));
+  assert.ok(selections.includes('first\nmiddle\nlast'));
+  assert.ok(selections.includes('"""first\nmiddle\nlast"""'));
+  assert.ok(!selections.includes(source.slice(overlapping.start, overlapping.end)));
+});
+
+test('selection keeps empty raw and multiline payloads and respects independent options', () => {
+  for (const literal of ['r""', '""""""']) {
+    const source = 'print(' + literal + ');';
+    const cursor = source.indexOf(literal) + (literal.startsWith('r') ? 2 : 3);
+    const ranges = scarpSelectionRanges(source, cursor);
+    assert.deepEqual(ranges[0], { start: cursor, end: cursor });
+    assert.ok(ranges.some(span => source.slice(span.start, span.end) === literal));
+    const withoutContent = scarpSelectionRanges(source, cursor, { includeStringContent: false });
+    assert.ok(withoutContent.every(span => span.start !== span.end));
+  }
+});

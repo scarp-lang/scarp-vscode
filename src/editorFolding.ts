@@ -104,14 +104,15 @@ function rank(kind: ScarpFoldKind): number {
 }
 /**
  * Deterministic, compiler-free folding. Unclosed syntax never creates fake
- * regions; duplicates on the same line interval collapse in priority order.
+ * regions; shared start lines and crossing line ranges are resolved deterministically.
  */
 export function scarpFoldsFromStructure(
   text: string, structure: ScarpStructure,
   options: ScarpFoldingOptions = {}
 ): readonly ScarpFold[] {
   if (structure.length !== text.length) { return []; }
-  const minimumLines = limit(options.minimumLines, 1);
+  // VS Code ignores single-line ranges even when a caller requests zero.
+  const minimumLines = Math.max(1, limit(options.minimumLines, 1));
   const maximumRanges = limit(options.maximumRanges, DEFAULT_RANGES);
   if (!maximumRanges) { return []; }
   const candidates: ScarpFold[] = [];
@@ -142,20 +143,36 @@ export function scarpFoldsFromStructure(
     }
   }
   if (options.foldComments !== false) {
-    for (const span of commentRuns(text, structure)) { add(span, 'comment'); }
+    for (const span of commentRuns(text, structure)) {
+      add(span, 'comment');
+      if (candidates.length > maximumRanges * 8) { return []; }
+    }
   }
   if (options.foldImports !== false) {
-    for (const span of importRuns(text, structure)) { add(span, 'imports'); }
+    for (const span of importRuns(text, structure)) {
+      add(span, 'imports');
+      if (candidates.length > maximumRanges * 8) { return []; }
+    }
   }
+  // Line-based folding cannot represent two independent controls on the
+  // same opening line. Prefer the outermost range, then the existing kind
+  // priority for identical line spans. A stack makes crossing checks linear
+  // after sorting, including regions that cross syntactic blocks.
   candidates.sort((a, b) =>
-    a.start - b.start || a.end - b.end ||
+    a.start - b.start || b.end - a.end ||
     rank(a.kind) - rank(b.kind) || a.startOffset - b.startOffset);
   const folds: ScarpFold[] = [];
-  const seen = new Set<string>();
+  const active: ScarpFold[] = [];
   for (const item of candidates) {
-    const key = item.start + ':' + item.end;
-    if (seen.has(key)) { continue; }
-    seen.add(key); folds.push(item);
+    while (active.length && active[active.length - 1].end < item.start) {
+      active.pop();
+    }
+    const parent = active[active.length - 1];
+    if (parent && (parent.start === item.start || item.end > parent.end)) {
+      continue;
+    }
+    folds.push(item);
+    active.push(item);
     if (folds.length >= maximumRanges) { break; }
   }
   return folds;

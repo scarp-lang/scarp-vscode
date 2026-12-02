@@ -158,3 +158,34 @@ test('scanner refuses adversarial token counts without allocating an unbounded i
   const smaller = 'a '.repeat(1000);
   assert.equal(scanScarpStructure(smaller)?.tokens.length, 1000);
 });
+
+test('generated mixed folding trees expose unique opening lines and noncrossing intervals', () => {
+  for (let seed = 1; seed <= 64; seed++) {
+    const next = generator(seed);
+    const parts: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const separator = next(2) ? '\r\n' : '\n';
+      parts.push([
+        '// #region generated',
+        'funcra f_' + i + '() { if true {',
+        next(2) ? '// #endregion' : 'print(1);',
+        'print("""first',
+        'fake { [ // #region',
+        'last""");',
+        '}',
+        '}',
+        '// #endregion'
+      ].join(separator));
+    }
+    const source = parts.join('\n');
+    const folds = scarpFolds(source);
+    assert.deepEqual(folds, scarpFolds(source));
+    assert.equal(new Set(folds.map(f => f.start)).size, folds.length);
+    for (let i = 0; i < folds.length; i++) {
+      assert.ok(folds[i].end > folds[i].start);
+      for (let j = i + 1; j < folds.length; j++) {
+        assert.ok(folds[j].start > folds[i].end || folds[j].end <= folds[i].end);
+      }
+    }
+  }
+});
