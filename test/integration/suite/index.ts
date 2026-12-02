@@ -29,6 +29,29 @@ async function waitFor<T>(read: () => T | undefined, message: string): Promise<T
   throw new Error(message);
 }
 
+/** Publish mock compiler process IDs atomically, then read only a valid PID.
+ * An exists-only handshake can observe an empty file between open and write;
+ * Number('') becomes zero, which would probe the process group, not the child.
+ */
+function pidMarkerStatement(filename: string): string {
+  const target = JSON.stringify(filename);
+  const temporary = JSON.stringify(filename + '.tmp');
+  return 'fs.writeFileSync(' + temporary + ', String(process.pid)); ' +
+    'fs.renameSync(' + temporary + ', ' + target + ');';
+}
+
+function readProcessMarker(filename: string): number | undefined {
+  let value: string;
+  try { value = fsSync.readFileSync(filename, 'utf8'); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  if (!/^[1-9][0-9]*$/.test(value)) return undefined;
+  const pid = Number(value);
+  return Number.isSafeInteger(pid) && pid <= 0x7fffffff ? pid : undefined;
+}
+
 /** Runs inside the real VS Code Extension Host, not a Node.js mock. */
 export async function run(): Promise<void> {
   const binary = process.env.SCARP_TEST_BINARY;
@@ -71,6 +94,23 @@ export async function run(): Promise<void> {
     'vscode.executeLinkProvider', structuralDocument.uri);
   assert.equal(structuralLinks?.length ?? 0, 0,
     'In-memory Scarp documents cannot fabricate local file hyperlinks');
+
+  const literalDocument = await vscode.workspace.openTextDocument({
+    language: 'scarp', content: 'bind text = """first\nmiddle\nlast""";'
+  });
+  const literalFolds = await vscode.commands.executeCommand<vscode.FoldingRange[]>(
+    'vscode.executeFoldingRangeProvider', literalDocument.uri);
+  assert.ok(literalFolds?.some(fold => fold.start === 0 && fold.end === 2),
+    'Real folding provider must recognize complete multiline strings');
+  const literalSelections = await vscode.commands.executeCommand<vscode.SelectionRange[]>(
+    'vscode.executeSelectionRangeProvider', literalDocument.uri, [new vscode.Position(1, 2)]);
+  const literalAncestors: string[] = [];
+  for (let range: vscode.SelectionRange | undefined = literalSelections?.[0]; range; range = range.parent) {
+    literalAncestors.push(literalDocument.getText(range.range));
+  }
+  assert.ok(literalAncestors.includes('first\nmiddle\nlast'),
+    'Real selection provider must preserve exact triple-string payload');
+  assert.ok(literalAncestors.includes('"""first\nmiddle\nlast"""'));
 
   const languages = await vscode.languages.getLanguages();
   assert.ok(languages.includes('scarp'), 'Scarp language registration is missing');
@@ -716,7 +756,7 @@ export async function run(): Promise<void> {
         'const argv = process.argv.slice(2);',
         'if (argv[0] !== "inspect" || argv[1] !== "references") process.exit(2);',
         'process.on("SIGTERM", () => {});',
-        'fs.writeFileSync(' + JSON.stringify(navigationPid) + ', String(process.pid));',
+        pidMarkerStatement(navigationPid),
         'const gate = setInterval(() => {',
         '  if (!fs.existsSync(' + JSON.stringify(navigationGate) + ')) return;',
         '  clearInterval(gate);',
@@ -737,9 +777,8 @@ export async function run(): Promise<void> {
           await fs.rm(navigationGate, { force: true });
           const pending = vscode.commands.executeCommand<vscode.Location[]>(
             command, navUri, new vscode.Position(1, 8));
-          await waitFor(() => fsSync.existsSync(navigationPid) ? true : undefined,
+          const pid = await waitFor(() => readProcessMarker(navigationPid),
             'Static navigation did not start the stubborn compiler process');
-          const pid = Number(await fs.readFile(navigationPid, 'utf8'));
           const modified = await vscode.workspace.openTextDocument(changedUri);
           const change = new vscode.WorkspaceEdit();
           change.insert(changedUri, modified.positionAt(modified.getText().length),
@@ -763,7 +802,7 @@ export async function run(): Promise<void> {
         await fs.rm(navigationGate, { force: true });
         const pending = vscode.commands.executeCommand<vscode.Location[]>(
           'vscode.executeDefinitionProvider', navUri, new vscode.Position(1, 8));
-        await waitFor(() => fsSync.existsSync(navigationPid) ? true : undefined,
+        await waitFor(() => readProcessMarker(navigationPid),
           'Unrelated-edit navigation did not start the compiler');
         const independent = await vscode.workspace.openTextDocument(unrelatedNavUri);
         const editOther = new vscode.WorkspaceEdit();
@@ -985,7 +1024,7 @@ export async function run(): Promise<void> {
             '  console.log("Usage: scarp test [options] PROJECT"); process.exit(0);',
             '}',
             'if (args[0] === "test") {',
-            '  fs.writeFileSync(' + JSON.stringify(discoveryPid) + ', String(process.pid));',
+            '  ' + pidMarkerStatement(discoveryPid),
             '  process.on("SIGTERM", () => {});',
             '  setInterval(() => {}, 1000);',
             '} else process.exit(2);'
@@ -996,9 +1035,8 @@ export async function run(): Promise<void> {
           try {
             pendingList = Promise.resolve(vscode.commands.executeCommand(
               'scarp.listProjectTests', vscode.Uri.file(testsRoot)));
-            await waitFor(() => fsSync.existsSync(discoveryPid) ? true : undefined,
+            const pid = await waitFor(() => readProcessMarker(discoveryPid),
               'Blocked Scarp test listing never reached its compiler process');
-            const pid = Number(await fs.readFile(discoveryPid, 'utf8'));
             const unrelatedDoc = await vscode.workspace.openTextDocument(unrelatedUri);
             const unrelatedEdit = new vscode.WorkspaceEdit();
             unrelatedEdit.insert(unrelatedUri, new vscode.Position(0, 0),
@@ -1029,9 +1067,8 @@ export async function run(): Promise<void> {
             await fs.rm(discoveryPid, { force: true });
             pendingList = Promise.resolve(vscode.commands.executeCommand(
               'scarp.listProjectTests', vscode.Uri.file(testsRoot)));
-            await waitFor(() => fsSync.existsSync(discoveryPid) ? true : undefined,
+            const switchedPid = await waitFor(() => readProcessMarker(discoveryPid),
               'Second blocked listing never started after source-edit cancellation');
-            const switchedPid = Number(await fs.readFile(discoveryPid, 'utf8'));
             await settings.update('compilerPath', binary, vscode.ConfigurationTarget.Global);
             await waitFor(() => {
               try { process.kill(switchedPid, 0); return undefined; }
@@ -1199,7 +1236,7 @@ export async function run(): Promise<void> {
         '}',
         'if (!["--version", "diagnose"].includes(args[0])) process.exit(2);',
         'process.on("SIGTERM", () => {});',
-        'fs.writeFileSync(' + JSON.stringify(launchPid) + ', String(process.pid));',
+        pidMarkerStatement(launchPid),
         'const gate = setInterval(() => {',
         '  if (!fs.existsSync(' + JSON.stringify(launchRelease) + ')) return;',
         '  clearInterval(gate);',
@@ -1223,9 +1260,8 @@ export async function run(): Promise<void> {
           await fs.rm(launchRelease, { force: true });
           const openedBefore = observedLaunchTerminals.length;
           const pending = vscode.commands.executeCommand('scarp.launchProject', launchUri);
-          await waitFor(() => fsSync.existsSync(launchPid) ? true : undefined,
+          const pid = await waitFor(() => readProcessMarker(launchPid),
             stage + ': launch did not enter the blocked compiler probe');
-          const pid = Number(await fs.readFile(launchPid, 'utf8'));
           const changedAt = Date.now();
           if (stage === 'source' || stage === 'manifest') {
             const file = stage === 'source' ? launchEntry : launchManifest;
@@ -1479,7 +1515,7 @@ export async function run(): Promise<void> {
           '}',
           'if (args[0] !== "verify") { process.exit(2); }',
           'process.on("SIGTERM", () => {});',
-          'fs.writeFileSync(' + JSON.stringify(stubbornMarker) + ', String(process.pid));',
+          pidMarkerStatement(stubbornMarker),
           'setInterval(() => {}, 1000);'
         ].join('\n');
         await fs.writeFile(stubbornBinary, stubbornScript, { mode: 0o755 });
@@ -1489,9 +1525,8 @@ export async function run(): Promise<void> {
           await settings.update('compilerPath', stubbornBinary,
             vscode.ConfigurationTarget.Global);
           const pending = vscode.commands.executeCommand('scarp.verifyProject', projectUri);
-          await waitFor(() => fsSync.existsSync(stubbornMarker) ? true : undefined,
+          const pid = await waitFor(() => readProcessMarker(stubbornMarker),
             'Project verification did not reach the stubborn compiler');
-          const pid = Number(await fs.readFile(stubbornMarker, 'utf8'));
           const cancelledAt = Date.now();
           if (reason === 'source edit') {
             const changed = new vscode.WorkspaceEdit();
@@ -1876,9 +1911,9 @@ export async function run(): Promise<void> {
       '}',
       'process.on("SIGTERM", () => {});',
       'if (args[0] === "--version") {',
-      '  fs.writeFileSync(' + JSON.stringify(versionPidFile) + ', String(process.pid));',
+      '  ' + pidMarkerStatement(versionPidFile),
       '} else if (args[0] === "guide" && args[1] === "exec") {',
-      '  fs.writeFileSync(' + JSON.stringify(guidePidFile) + ', String(process.pid));',
+      '  ' + pidMarkerStatement(guidePidFile),
       '} else { process.exit(2); }',
       'setInterval(() => {}, 1000);'
     ].join('\n');
@@ -1903,9 +1938,8 @@ export async function run(): Promise<void> {
         else { await fs.writeFile(blockVersion, 'yes'); }
         const pidFile = stage === 'guide' ? guidePidFile : versionPidFile;
         const pending = vscode.commands.executeCommand('scarp.runFile');
-        await waitFor(() => fsSync.existsSync(pidFile) ? true : undefined,
+        const pid = await waitFor(() => readProcessMarker(pidFile),
           'File Run did not reach the delayed ' + stage + ' compiler probe');
-        const pid = Number(await fs.readFile(pidFile, 'utf8'));
         const cancelledAt = Date.now();
         if (stage === 'stop') {
           await vscode.commands.executeCommand('scarp.stopProgram');
@@ -2054,7 +2088,7 @@ export async function run(): Promise<void> {
         '}',
         'if (args[0] !== "verify") { process.exit(2); }',
         'process.on("SIGTERM", () => {});',
-        'fs.writeFileSync(' + JSON.stringify(checkMarker) + ', String(process.pid));',
+        pidMarkerStatement(checkMarker),
         'setInterval(() => {}, 1000);'
       ].join('\n');
       await fs.writeFile(cancelBinary, cancelScript, { mode: 0o755 });
@@ -2062,9 +2096,8 @@ export async function run(): Promise<void> {
       for (const cause of ['compiler switch', 'source edit']) {
         await settings.update('compilerPath', cancelBinary, vscode.ConfigurationTarget.Global);
         const pending = vscode.commands.executeCommand('scarp.checkFile');
-        await waitFor(() => fsSync.existsSync(checkMarker) ? true : undefined,
+        const pid = await waitFor(() => readProcessMarker(checkMarker),
           'Stubborn file verification did not reach static compiler invocation');
-        const pid = Number(await fs.readFile(checkMarker, 'utf8'));
         const cancelledAt = Date.now();
         if (cause === 'compiler switch') {
           await settings.update('compilerPath', binary, vscode.ConfigurationTarget.Global);
@@ -2252,7 +2285,7 @@ export async function run(): Promise<void> {
         '}',
         'if (args[0] !== "verify") { process.exit(2); }',
         'process.on("SIGTERM", () => {});',
-        'fs.writeFileSync(' + JSON.stringify(toggleMarker) + ', String(process.pid));',
+        pidMarkerStatement(toggleMarker),
         'const check = setInterval(() => {',
         '  if (!fs.existsSync(' + JSON.stringify(toggleReleased) + ')) { return; }',
         '  clearInterval(check);',
@@ -2272,9 +2305,8 @@ export async function run(): Promise<void> {
         changed.insert(toggleUri, new vscode.Position(0, 0), '// auto check started\n');
         assert.ok(await vscode.workspace.applyEdit(changed));
         assert.ok(await toggleDoc.save());
-        await waitFor(() => fsSync.existsSync(toggleMarker) ? true : undefined,
+        const automaticPid = await waitFor(() => readProcessMarker(toggleMarker),
           'Verify-on-save process did not begin before disabling the option');
-        const automaticPid = Number(await fs.readFile(toggleMarker, 'utf8'));
         const disabledAt = Date.now();
         await settings.update('verifyOnSave', false, vscode.ConfigurationTarget.Global);
         await waitFor(() => {
@@ -2293,9 +2325,8 @@ export async function run(): Promise<void> {
         // setting again must *not* abort this explicitly requested process.
         await fs.rm(toggleMarker);
         const pendingManual = vscode.commands.executeCommand('scarp.checkFile');
-        await waitFor(() => fsSync.existsSync(toggleMarker) ? true : undefined,
+        const manualPid = await waitFor(() => readProcessMarker(toggleMarker),
           'Manual check did not reach the independent compiler subprocess');
-        const manualPid = Number(await fs.readFile(toggleMarker, 'utf8'));
         await settings.update('verifyOnSave', true, vscode.ConfigurationTarget.Global);
         await settings.update('verifyOnSave', false, vscode.ConfigurationTarget.Global);
         assert.doesNotThrow(() => process.kill(manualPid, 0),

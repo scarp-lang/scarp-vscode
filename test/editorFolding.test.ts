@@ -61,3 +61,61 @@ test('repeated sections retain deterministic order and no duplicate intervals', 
   assert.equal(folds.filter(f => f.kind === 'region').length, 30);
   assert.equal(new Set(folds.map(f => f.start + ':' + f.end)).size, folds.length);
 });
+
+test('closed triple strings fold without interpreting their contents as source', () => {
+  const source = 'funcra f() {\r\n  bind text = """first\r\n// #region fake\r\n{ not source }\r\nlast""";\r\n}';
+  const folds = scarpFolds(source);
+  assert.deepEqual(folds.map(f => [f.kind, f.start, f.end]), [
+    ['structure', 0, 5], ['string', 1, 4]
+  ]);
+  const literal = folds[1];
+  assert.equal(source.slice(literal.startOffset, literal.endOffset),
+    '"""first\r\n// #region fake\r\n{ not source }\r\nlast"""');
+  assert.equal(scarpFolds(source, { foldStrings: false }).some(f => f.kind === 'string'), false);
+});
+test('one-line, raw and unterminated literals never fabricate multiline folds', () => {
+  for (const source of ['bind t = """one""";', 'bind t = r"raw";', 'bind t = """one\nunfinished']) {
+    assert.deepEqual(scarpFolds(source), [], source);
+  }
+});
+test('multiple triple string folds remain bounded and ordered', () => {
+  const source = Array.from({ length: 100 }, (_, i) =>
+    'bind v' + i + ' = """a\nb""";').join('\n');
+  const folds = scarpFolds(source, { maximumRanges: 20 });
+  assert.equal(folds.length, 20);
+  assert.ok(folds.every((f, i) => f.kind === 'string' && f.start === i * 2 && f.end === i * 2 + 1));
+});
+
+test('shared opening lines retain the outer fold and still preserve deeper nesting', () => {
+  const source = 'funcra f() { if true {\n print((\n  1,\n  2));\n }\n}';
+  const folds = scarpFolds(source);
+  assert.deepEqual(folds.map(f => [f.start, f.end]), [[0, 5], [1, 3]]);
+  assert.equal(new Set(folds.map(f => f.start)).size, folds.length);
+});
+
+test('crossing regions and structural blocks cannot produce invalid line ranges', () => {
+  const source = '// #region outside\nfuncra f() {\n// #endregion\n print(1);\n}\n';
+  const folds = scarpFolds(source);
+  assert.deepEqual(folds.map(f => [f.kind, f.start, f.end]), [['region', 0, 2]]);
+  assert.deepEqual(scarpFolds(source, { foldRegions: false }).map(f => [f.start, f.end]), [[1, 4]]);
+});
+
+test('adjacent multiline strings sharing one physical boundary line do not cross', () => {
+  const source = 'bind a = """first\nend"""; bind b = """next\nlast""";';
+  assert.deepEqual(scarpFolds(source).map(f => [f.kind, f.start, f.end]), [['string', 0, 1]]);
+});
+
+test('outer literal-related folds win shared opening lines but string gates remain independent', () => {
+  const source = 'print("""first\r\nlast"""\r\n);';
+  assert.deepEqual(scarpFolds(source).map(f => [f.kind, f.start, f.end]), [['structure', 0, 2]]);
+  assert.deepEqual(scarpFolds(source, { foldParens: false }).map(f => [f.kind, f.start, f.end]), [['string', 0, 1]]);
+});
+
+test('zero minimum never emits single-line folds and all fold categories honor candidate bounds', () => {
+  assert.deepEqual(scarpFolds('print(1);', { minimumLines: 0 }), []);
+  const comments = Array.from({ length: 10 }, () => '// a\n// b\nprint(1);').join('\n');
+  const imports = Array.from({ length: 10 }, (_, i) =>
+    'import "a' + i + '.srp" as a;\nimport "b' + i + '.srp" as b;\n').join('\n');
+  assert.deepEqual(scarpFolds(comments, { maximumRanges: 1 }), []);
+  assert.deepEqual(scarpFolds(imports, { maximumRanges: 1 }), []);
+});
