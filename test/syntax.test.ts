@@ -552,3 +552,11 @@ test('published 0.0.7-alpha.5 tensor, conversion and overflow calls are highligh
       name, 'entity.name.function.definition.scarp'), name + ' declaration');
   }
 });
+
+test('alpha.8 collection lookups have bounded builtin lexical scopes', async () => {
+  const grammar = await tokenizer();
+  for (const name of ['map_get', 'array_get', 'list_get']) {
+    assert.ok(hasScope(tokens(`${name}(items, key);`, grammar), name, 'support.function.builtin.scarp'), name);
+    assert.ok(!hasScope(tokens(`${name}_custom(items, key);`, grammar), `${name}_custom`, 'support.function.builtin.scarp'), name);
+  }
+});

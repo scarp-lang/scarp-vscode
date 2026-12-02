@@ -27,3 +27,13 @@ test('enforces the compiler type parameter count limit', () => {
   assert.equal(read(...header(64)), 130);
   assert.equal(read(...header(65)), undefined);
 });
+
+test('recognizes published Integral, Bitwise and MapKey constraints conservatively', () => {
+  for (const constraint of ['Integral', 'Bitwise', 'MapKey']) {
+    assert.equal(read('<', 'T', ':', constraint, '>', '('), 5);
+    assert.equal(read('<', 'T', ':', constraint, ',', 'U', '>', '('), 7);
+    assert.equal(read('<', 'T', ':', constraint.toLowerCase(), '>', '('), undefined);
+    assert.equal(read('<', 'T', ':', constraint, '>', ';'), undefined);
+    assert.equal(read('<', 'T', ':', constraint, ',', 'T', '>', '('), undefined);
+  }
+});

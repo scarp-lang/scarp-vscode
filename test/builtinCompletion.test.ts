@@ -4,7 +4,7 @@ import { scarpBuiltinCompletionAt } from '../src/builtinCompletion';
 import { PUBLISHED_SCARP_BUILTINS } from '../src/builtinHelp';
 
 test('all published builtins are discoverable with typed prefixes', () => {
-  assert.equal(PUBLISHED_SCARP_BUILTINS.length, 111);
+  assert.equal(PUBLISHED_SCARP_BUILTINS.length, 114);
   for (const builtIn of PUBLISHED_SCARP_BUILTINS) {
     const line = 'bind result = ' + builtIn.name;
     const hint = scarpBuiltinCompletionAt(line, line.length);
@@ -111,8 +111,10 @@ test('alpha.12 collection completion is versioned and rejects lexical false posi
   for (const prefix of ['list_', 'map_']) {
     const found = scarpBuiltinCompletionAt(prefix, prefix.length);
     assert.ok(found);
-    assert.equal(found.matches.length, prefix === 'list_' ? 4 : 7);
-    assert.ok(found.matches.every(x => x.introduced === 'v0.0.6-alpha.12'));
+    const historical = found.matches.filter(x => x.introduced === 'v0.0.6-alpha.12');
+    assert.equal(historical.length, prefix === 'list_' ? 4 : 7);
+    assert.equal(found.matches.length, historical.length + 1);
+    assert.equal(found.matches.find(x => x.name === prefix + 'get')?.introduced, 'v0.0.8-alpha.1');
     assert.equal(scarpBuiltinCompletionAt('module.' + prefix,
       ('module.' + prefix).length), undefined);
     assert.equal(scarpBuiltinCompletionAt('// ' + prefix,
@@ -144,9 +146,10 @@ test('alpha.16 completions expose the precise published groups without false pos
 
 test('published alpha.17 array access and Boolean prompt complete only in source expressions', () => {
   const arrays = scarpBuiltinCompletionAt('bind count = array_', 'bind count = array_'.length);
-  assert.deepEqual(arrays?.matches.map(item => item.name), ['array_len', 'array_get_or', 'array_set', 'array_concat']);
+  assert.deepEqual(arrays?.matches.map(item => item.name), ['array_len', 'array_get_or', 'array_set', 'array_concat', 'array_get']);
   assert.deepEqual(arrays?.matches.map(item => item.introduced), [
-    'v0.0.6-alpha.17', 'v0.0.6-alpha.17', 'v0.0.6-alpha.18', 'v0.0.7-alpha.1'
+    'v0.0.6-alpha.17', 'v0.0.6-alpha.17', 'v0.0.6-alpha.18', 'v0.0.7-alpha.1',
+    'v0.0.8-alpha.1'
   ]);
   const prompt = scarpBuiltinCompletionAt('bind ok = input_bo', 'bind ok = input_bo'.length);
   assert.deepEqual(prompt?.matches.map(item => item.name), ['input_boolean']);
@@ -230,5 +233,17 @@ test('published tensor and fixed-width builtins appear in prefix completion', ()
     const line = 'bind answer = ' + prefix;
     const found = scarpBuiltinCompletionAt(line, line.length);
     assert.ok(found?.matches.some(match => match.name === expected), expected);
+  }
+});
+
+test('alpha.8 lookup completion preserves historical fallback names and lexical guards', () => {
+  for (const name of ['map_get', 'array_get', 'list_get']) {
+    const choices = scarpBuiltinCompletionAt(name, name.length)?.matches;
+    assert.equal(choices?.find(x => x.name === name)?.introduced, 'v0.0.8-alpha.1');
+    if (name !== 'list_get') assert.ok(choices?.some(x => x.name === name + '_or'));
+    for (const prefix of ['module.', '// ', 'funcra ', 'print("']) {
+      const blocked = prefix + name;
+      assert.equal(scarpBuiltinCompletionAt(blocked, blocked.length), undefined);
+    }
   }
 });

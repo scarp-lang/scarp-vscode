@@ -36,6 +36,7 @@ const alpha17 = 'v0.0.6-alpha.17';
 const alpha18 = 'v0.0.6-alpha.18';
 const alpha7Series1 = 'v0.0.7-alpha.1';
 const alpha7Series5 = 'v0.0.7-alpha.5';
+const alpha8Series1 = 'v0.0.8-alpha.1';
 
 const HELP: Readonly<Record<string, ScarpBuiltinHelp>> = {
   topk: {
@@ -810,6 +811,27 @@ const HELP: Readonly<Record<string, ScarpBuiltinHelp>> = {
     introduced: alpha7Series5,
     summary: "Adds fixed-width integers, clamping overflow to a type boundary.",
     constraints: "Both operands must have the same width-qualified type; unlike checked +, overflow does not throw."
+  },
+  map_get: {
+    name: 'map_get',
+    signature: 'map_get(items: map<K, V>, key: K) -> option<V>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(value) for a present key, or None for a missing key.',
+    constraints: 'Key must match the map key type: integer, boolean or string. Pure lookup; Some payloads remain subject to the compiler variant allocation budget.'
+  },
+  array_get: {
+    name: 'array_get',
+    signature: 'array_get(values: array<T, N>, index: integer) -> option<T>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(element) at a valid zero-based index, otherwise None.',
+    constraints: 'Negative and out-of-bounds integer indices return None. Some payloads remain subject to the compiler variant allocation budget.'
+  },
+  list_get: {
+    name: 'list_get',
+    signature: 'list_get(items: list<T>, index: integer) -> option<T>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(element) at a valid zero-based list index, otherwise None.',
+    constraints: 'Negative and out-of-bounds integer indices return None. Pure lookup; Some payloads remain subject to the compiler variant allocation budget.'
   },
   overflowing_add: {
     name: "overflowing_add",

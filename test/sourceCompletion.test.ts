@@ -136,3 +136,10 @@ test('alpha.3 generic functions and typed value parameters respect lexical scope
     assert.deepEqual(names('funcra generic_broken' + header + '(item_value: T) { print(', 'item_'), []);
   }
 });
+
+test('MapKey-constrained functions expose scoped parameters in source completion', () => {
+  const source = 'pure funcra fetch<K: MapKey, V>(items_source: map<K, V>, items_key: K) -> option<V> { print(';
+  assert.deepEqual(names(source, 'items_'), ['items_source', 'items_key']);
+  assert.deepEqual(names(source + '1); return map_get(items_source, items_key); } print(', 'items_'), []);
+  assert.deepEqual(names(source.replace('MapKey', 'Unknown'), 'items_'), []);
+});

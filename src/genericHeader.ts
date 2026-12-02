@@ -3,6 +3,7 @@
  * The two editor scanners both emit individual angle punctuation.
  */
 const MAX_TYPE_PARAMETERS = 64;
+const CONSTRAINTS = new Set(['Numeric', 'Comparable', 'Integral', 'Bitwise', 'MapKey']);
 const RESERVED = new Set([
   'integer', 'float', 'boolean', 'string', 'unit', 'vector', 'tile', 'bigint',
   'decimal', 'tuple', 'array', 'list', 'map', 'option', 'result', 'record',
@@ -31,7 +32,7 @@ export function valueParameterStart(
     seen.add(name);
     if (tokens[i]?.text === ':') {
       const constraint = tokens[i + 1]?.text;
-      if (constraint !== 'Numeric' && constraint !== 'Comparable') return undefined;
+      if (!constraint || !CONSTRAINTS.has(constraint)) return undefined;
       i += 2;
     }
     if (tokens[i]?.text === ',') {

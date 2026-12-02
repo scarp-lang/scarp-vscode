@@ -113,7 +113,10 @@ const versions: Record<string, string> = {
   to_i128: 'v0.0.7-alpha.5',
   wrapping_add: 'v0.0.7-alpha.5',
   saturating_add: 'v0.0.7-alpha.5',
-  overflowing_add: 'v0.0.7-alpha.5'
+  overflowing_add: 'v0.0.7-alpha.5',
+  map_get: 'v0.0.8-alpha.1',
+  array_get: 'v0.0.8-alpha.1',
+  list_get: 'v0.0.8-alpha.1'
 };
 
 test('every shipped numerical built-in has a bounded and versioned hover signature', () => {
@@ -354,4 +357,15 @@ test('published 0.0.7-alpha.5 tensor and fixed-width editor help respects source
   assert.match(scarpBuiltinAt('wrapping_add(x, y)', 4)!.help.constraints, /same fixed-width/);
   assert.match(scarpBuiltinAt('tensor_adamw(w, g, s, 0.1, 0.01)', 4)!.help.constraints,
     /checkpoint/);
+});
+
+test('alpha.8 lookup hover describes the canonical option result without a fallback', () => {
+  for (const name of ['map_get', 'array_get', 'list_get']) {
+    const help = scarpBuiltinAt(name + '(items, key)', 2)?.help;
+    assert.ok(help, name);
+    assert.match(help.signature, /-> option<[TV]>$/);
+    assert.match(help.summary, /Some.*None/);
+    assert.doesNotMatch(help.signature, /fallback/);
+    assert.match(help.constraints, /variant allocation budget/);
+  }
 });
