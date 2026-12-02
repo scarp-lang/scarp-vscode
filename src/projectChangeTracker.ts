@@ -51,13 +51,20 @@ export class ProjectChangeTracker {
    * previous Problems must be cleared. An edit to a clean module can change
    * the meaning of errors in a different imported file.
    */
-  changed(filename: string): string[] {
+  changed(filename: string, directoryRenamed = false): string[] {
+    // A README, build artifact, or unrelated editor buffer cannot change
+    // static Scarp verification. Apply the same source filter to in-flight
+    // sessions as to completed results; otherwise harmless saves abort checks.
+    // A native recursive watcher can report a rename of an extensionless
+    // directory that contained imported modules. This explicit event
+    // invalidates verification even though the folder lacks .srp.
+    const relevant = directoryRenamed ||
+      path.extname(filename).toLowerCase() === '.srp' ||
+      isProjectManifestName(path.basename(filename));
+    if (!relevant) { return []; }
     for (const session of this.sessions) {
       if (isWithinProject(session.root, filename)) { session.stale = true; }
     }
-    const relevant = path.extname(filename).toLowerCase() === '.srp' ||
-      isProjectManifestName(path.basename(filename));
-    if (!relevant) { return []; }
     const owners: string[] = [];
     for (const [root, owner] of this.completed) {
       if (!isWithinProject(root, filename)) { continue; }

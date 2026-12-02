@@ -1,18 +1,21 @@
 import * as path from 'node:path';
 import { projectManifestGlob } from './projectManifest';
+import { isWithinProject } from './projectChangeTracker';
 import {
   ProjectDiskSnapshot, sameProjectDisk, snapshotProjectDisk
 } from './projectDiskSnapshot';
 
 export interface WatchDisposable { dispose(): void }
 export type SourceWatchFactory = (
-  root: string, pattern: string, changed: (filename: string) => void
+  root: string, pattern: string,
+  changed: (filename: string, directoryRenamed?: boolean) => void
 ) => WatchDisposable;
 
 interface TrackedProject {
   owner: string;
   snapshot: ProjectDiskSnapshot;
   watchers: WatchDisposable[];
+  active: boolean;
 }
 
 /**
@@ -37,29 +40,60 @@ export class ProjectWatchRegistry implements WatchDisposable {
   }
 
   track(
-    root: string, owner: string, changed: (filename: string) => void,
+    root: string, owner: string,
+    changed: (filename: string, directoryRenamed?: boolean) => void,
     snapshot: ProjectDiskSnapshot
   ): void {
     const key = path.resolve(root);
-    this.stopRoot(key);
-
-    if (this.tracked.size >= this.maxProjects) {
-      const [oldRoot, old] = this.tracked.entries().next().value as
-        [string, TrackedProject];
-      this.stopRoot(oldRoot);
-      this.onEvicted(oldRoot, old.owner);
-    }
-
-    const watchers: WatchDisposable[] = [];
+    // Stage the complete replacement before touching an existing verified
+    // watch. A temporary native/VS Code watcher failure must not silently
+    // discard the previous verification baseline or evict another project.
+    const candidate: TrackedProject = {
+      owner, snapshot: new Map(snapshot), watchers: [], active: false
+    };
+    // Disposed FileSystemWatchers can still have queued events. A callback
+    // belongs to its exact verification generation, not merely its root:
+    // otherwise an old event can clear freshly reverified diagnostics.
+    // Ignore synchronous events from partially constructed watchers too.
+    const guardedChange = (filename: string, directoryRenamed = false): void => {
+      if (candidate.active && this.tracked.get(key) === candidate &&
+          isWithinProject(key, filename)) {
+        changed(filename, directoryRenamed);
+      }
+    };
     try {
-      watchers.push(this.factory(key, '**/*.srp', changed));
-      watchers.push(this.factory(key, projectManifestGlob, changed));
+      candidate.watchers.push(this.factory(key, '**/*.srp', guardedChange));
+      candidate.watchers.push(this.factory(key, projectManifestGlob, guardedChange));
     } catch (error) {
-      watchers.forEach(watcher => watcher.dispose());
+      for (const watcher of candidate.watchers) {
+        try { watcher.dispose(); }
+        catch { /* Preserve the original setup failure. */ }
+      }
       throw error;
     }
-    // Make our own copy so callers cannot change the verification baseline.
-    this.tracked.set(key, { owner, snapshot: new Map(snapshot), watchers });
+
+    try {
+      if (this.tracked.has(key)) {
+        this.stopRoot(key);
+      } else if (this.tracked.size >= this.maxProjects) {
+        const [oldRoot, old] = this.tracked.entries().next().value as
+          [string, TrackedProject];
+        this.stopRoot(oldRoot);
+        this.onEvicted(oldRoot, old.owner);
+      }
+      this.tracked.set(key, candidate);
+      candidate.active = true;
+    } catch (error) {
+      // If notification of an eviction fails, do not leak the newly staged
+      // native/VS Code watches or leave their callbacks eligible to run.
+      candidate.active = false;
+      if (this.tracked.get(key) === candidate) { this.tracked.delete(key); }
+      for (const watcher of candidate.watchers) {
+        try { watcher.dispose(); }
+        catch { /* Preserve the original commit failure. */ }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -84,6 +118,9 @@ export class ProjectWatchRegistry implements WatchDisposable {
   private async reconcileOnce(): Promise<number> {
     let invalidated = 0;
     for (const [root, item] of [...this.tracked.entries()]) {
+      // Earlier snapshot awaits can yield to workspace removal, disposal,
+      // eviction or a fresh verification. Do not even read a retired root.
+      if (this.tracked.get(root) !== item) { continue; }
       let current = false;
       try {
         current = sameProjectDisk(item.snapshot, await this.readSnapshot(root));
@@ -109,8 +146,14 @@ export class ProjectWatchRegistry implements WatchDisposable {
     const key = path.resolve(root);
     const item = this.tracked.get(key);
     if (!item) { return; }
+    // Invalidate callback generations before releasing native resources:
+    // watcher disposal is not guaranteed to drain already queued events.
     this.tracked.delete(key);
-    for (const watcher of item.watchers) { watcher.dispose(); }
+    item.active = false;
+    for (const watcher of item.watchers) {
+      try { watcher.dispose(); }
+      catch { /* Release the remaining watches and keep stale events inert. */ }
+    }
   }
 
   dispose(): void {
