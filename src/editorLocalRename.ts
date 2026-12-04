@@ -21,7 +21,10 @@ export interface ScarpRenameOptions {
   readonly maximumEdits?: number;
   readonly maximumIdentifierLength?: number;
 }
+// Contextual parser keywords are also unsafe rename destinations. In
+// particular, `not` starts a unary expression and `assert` starts a statement.
 const RESERVED = new Set([
+  'and', 'assert', 'elif', 'not', 'or',
   'as', 'bind', 'break', 'case', 'continue', 'else', 'ensures',
   'false', 'float', 'funcra', 'if', 'import', 'integer', 'match',
   'needs', 'new', 'on', 'print', 'pub', 'pure', 'record', 'repeat',

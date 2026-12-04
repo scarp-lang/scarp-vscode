@@ -4,6 +4,7 @@ import { scarpLocalBindings, type ScarpLocalBindings } from './editorLocalBindin
 
 export interface ScarpAnalysisCacheOptions {
   readonly maximumEntries?: number;
+  /** Maximum logical UTF-16 source bytes per analysis (two bytes per code unit). */
   readonly maximumSourceBytes?: number;
   readonly maximumTotalBytes?: number;
 }
@@ -61,9 +62,10 @@ export class ScarpEditorAnalysisCache {
   private snapshot(
     key: string, version: number, source: string, structure: ScarpStructure
   ): Snapshot | undefined {
+    const size = source.length * 2;
     if (!this.maximumEntries || !this.maximumSourceBytes || !this.maximumTotalBytes ||
         !key || key.length > 8192 || !Number.isSafeInteger(version) || version < 0 ||
-        structure.length !== source.length || source.length > this.maximumSourceBytes) return undefined;
+        structure.length !== source.length || size > this.maximumSourceBytes) return undefined;
     const previous = this.entries.get(key);
     if (previous && previous.version === version && previous.source === source &&
         previous.structure === structure) {
@@ -74,7 +76,6 @@ export class ScarpEditorAnalysisCache {
     }
     this.misses++;
     if (previous) this.remove(key);
-    const size = source.length * 2;
     const state: Snapshot = {
       version, source, structure, size,
       graphComputed: false, localsComputed: false

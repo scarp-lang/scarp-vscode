@@ -114,6 +114,25 @@ test('byte-budget evictions bound retained UTF-16 source memory', () => {
   assert.ok(cache.stats().allocatedBytes <= sample.length * 2 + 1);
 });
 
+test('per-source limits count logical UTF-16 bytes before computing either index', () => {
+  for (const source of [sample, 'funcra f() { print("😀漢"); }']) {
+    const parsed = fixtureStructure(source);
+    const size = source.length * 2;
+    const rejected = new ScarpEditorAnalysisCache({ maximumSourceBytes: size - 1 });
+    assert.equal(rejected.graph(key, 1, source, parsed), undefined);
+    assert.equal(rejected.bindings(key, 1, source, parsed), undefined);
+    assert.equal(rejected.stats().entries, 0);
+    assert.equal(rejected.stats().allocatedBytes, 0);
+    assert.equal(rejected.stats().callGraphComputations, 0);
+    assert.equal(rejected.stats().bindingComputations, 0);
+    const accepted = new ScarpEditorAnalysisCache({ maximumSourceBytes: size });
+    assert.ok(accepted.graph(key, 1, source, parsed));
+    assert.ok(accepted.bindings(key, 1, source, parsed));
+    assert.equal(accepted.stats().entries, 1);
+    assert.equal(accepted.stats().allocatedBytes, size);
+  }
+});
+
 test('a snapshot larger than total byte budget is computed but not retained', () => {
   const cache = new ScarpEditorAnalysisCache({ maximumTotalBytes: 8 });
   const parsed = fixtureStructure(sample);

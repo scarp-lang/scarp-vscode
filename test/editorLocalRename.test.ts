@@ -114,6 +114,14 @@ test('language reserved keywords cannot be introduced by a rename', () => {
   }
 });
 
+test('contextual parser keywords cannot be introduced by a local rename', () => {
+  const source = 'funcra f() { bind x = 2; print(x); }';
+  for (const keyword of ['and', 'assert', 'elif', 'not', 'or']) {
+    assert.equal(validScarpLocalRenameName(keyword), false, keyword);
+    assert.equal(plan(source, source.indexOf('bind x') + 5, keyword), undefined);
+  }
+});
+
 test('ordinary ASCII identifiers and underscored names remain valid', () => {
   for (const value of ['result', '_value', 'camelCase', 'snake_case', 'X7']) {
     assert.equal(validScarpLocalRenameName(value), true, value);
