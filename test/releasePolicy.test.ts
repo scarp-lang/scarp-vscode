@@ -636,3 +636,31 @@ test('next pre-release independently qualifies alpha.3 before packaging without 
   assert.match(snippets, /44a3bb0a91e67570e46ce058a3f6211f8e5db0f5/);
   assert.doesNotMatch(snippets, /vsce publish|ovsx.*publish|gh release/);
 });
+
+test('alpha.8 published package qualification is pinned, cross-platform and read-only', () => {
+  const ci = repoFile('.github/workflows/ci.yml');
+  const start = ci.indexOf('  published-native-008-alpha1-artifact:');
+  const end = ci.indexOf('  compiler-smoke:', start);
+  assert.ok(start > 0 && end > start);
+  const gate = ci.slice(start, end);
+  assert.match(gate, /SCARP_NATIVE_PACKAGE_VERSION: 0\.0\.8-alpha\.1/);
+  assert.match(gate, /ubuntu-latest, windows-latest, macos-latest/);
+  assert.match(gate, /verify-published-compiler\.cjs/);
+  assert.match(gate, /SCARP_TEST_SUITE: published/);
+  assert.doesNotMatch(gate, /vsce publish|ovsx publish|gh release create/);
+  const script = repoFile('scripts/verify-published-compiler.cjs');
+  for (const digest of [
+    '8874c36065f438b5d2dd0edd332f1df29eb13b055bfa968786e620e19575b9f7',
+    '2e3c2a648ce6969ae60672b38520f777ce5ef104708129eab5bfc48d97136f6b',
+    '9d13fa9c2393d477d8d0dc6093ef9ecc6255402f74486a201ebf3b87f3b16661',
+    '1811dad028b37a71e489be87225d64a807d2b056fd7aff809c4fc0d97385cd8e',
+    '900900187f7430c2fa46a1f26f9198c0b874084e8aa621bdbaad971ee9792284',
+    'a16506c62143f835d232fa78bb52cc297feb5f2cc28b54d3e40ccda44ec2b66e'
+  ]) assert.ok(script.includes(digest), digest);
+  const source = repoFile('test/fixtures/alpha8-collections.srp');
+  for (const token of ['MapKey', 'map_get', 'list_get', 'array_get', '::Some(', '::None(']) {
+    assert.ok(source.includes(token), token);
+  }
+  assert.match(script, /alpha8-collections\.srp/);
+  assert.match(repoFile('test/integration/suite/publishedPackage.ts'), /v0\.0\.8-alpha\.1/);
+});

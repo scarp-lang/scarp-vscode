@@ -268,3 +268,17 @@ test('explicit generic type lists do not count as enclosing value arguments', ()
   assert.equal(scarpSignatureAt('integer_gcd(if x < y { x } else { y }, ')?.activeParameter, 1);
   assert.equal(scarpSignatureAt('integer_gcd(custom::<' + '<'.repeat(64)), undefined);
 });
+
+test('alpha.8 collection lookup signatures preserve generic commas and argument positions', () => {
+  for (const [name, parameters] of [
+    ['map_get', ['items: map<K, V>', 'key: K']],
+    ['array_get', ['values: array<T, N>', 'index: integer']],
+    ['list_get', ['items: list<T>', 'index: integer']]
+  ] as const) {
+    const hint = scarpSignatureAt(name + '(items, ');
+    assert.deepEqual(hint?.parameters, parameters);
+    assert.equal(hint?.activeParameter, 1);
+    assert.equal(hint?.help.introduced, 'v0.0.8-alpha.1');
+    assert.equal(scarpSignatureAt('module.' + name + '('), undefined);
+  }
+});
