@@ -123,7 +123,6 @@ export function scarpFoldsFromStructure(
   if (options.foldRegions !== false) {
     for (const region of structure.regions) {
       add(region.span, 'region');
-      if (candidates.length > maximumRanges * 8) { return []; }
     }
   }
   for (const pair of structure.pairs) {
@@ -131,7 +130,6 @@ export function scarpFoldsFromStructure(
         pair.kind === '(' && options.foldParens === false ||
         pair.kind === '[' && options.foldBrackets === false) { continue; }
     add(structuralRange(pair), 'structure');
-    if (candidates.length > maximumRanges * 8) { return []; }
   }
   if (options.foldStrings !== false) {
     for (const span of structure.strings) {
@@ -139,19 +137,16 @@ export function scarpFoldsFromStructure(
       const literal = scanScarpString(text, span.start);
       if (!literal?.closed || literal.end !== span.end) continue;
       add(span, 'string');
-      if (candidates.length > maximumRanges * 8) { return []; }
     }
   }
   if (options.foldComments !== false) {
     for (const span of commentRuns(text, structure)) {
       add(span, 'comment');
-      if (candidates.length > maximumRanges * 8) { return []; }
     }
   }
   if (options.foldImports !== false) {
     for (const span of importRuns(text, structure)) {
       add(span, 'imports');
-      if (candidates.length > maximumRanges * 8) { return []; }
     }
   }
   // Line-based folding cannot represent two independent controls on the
@@ -161,7 +156,8 @@ export function scarpFoldsFromStructure(
   candidates.sort((a, b) =>
     a.start - b.start || b.end - a.end ||
     rank(a.kind) - rank(b.kind) || a.startOffset - b.startOffset);
-  const folds: ScarpFold[] = [];
+  const folds: { fold: ScarpFold; depth: number }[] = [];
+  const depthCounts: number[] = [];
   const active: ScarpFold[] = [];
   for (const item of candidates) {
     while (active.length && active[active.length - 1].end < item.start) {
@@ -171,11 +167,30 @@ export function scarpFoldsFromStructure(
     if (parent && (parent.start === item.start || item.end > parent.end)) {
       continue;
     }
-    folds.push(item);
+    const depth = active.length;
+    folds.push({ fold: item, depth });
+    depthCounts[depth] = (depthCounts[depth] ?? 0) + 1;
     active.push(item);
-    if (folds.length >= maximumRanges) { break; }
   }
-  return folds;
+  if (folds.length <= maximumRanges) { return folds.map(item => item.fold); }
+
+  // The structural scanner already bounds the source, tokens and nesting.
+  // Apply the display limit to valid, distinct folds, not raw candidates.
+  let spare = maximumRanges;
+  let cutoffDepth = 0;
+  while (spare >= depthCounts[cutoffDepth]) {
+    spare -= depthCounts[cutoffDepth++];
+  }
+  // Keep shallower ranges before their descendants. At the cutoff depth,
+  // keep the earliest ranges; emit all survivors in source order.
+  const result: ScarpFold[] = [];
+  for (const { fold, depth } of folds) {
+    if (depth < cutoffDepth || (depth === cutoffDepth && spare > 0)) {
+      result.push(fold);
+      if (depth === cutoffDepth) { spare--; }
+    }
+  }
+  return result;
 }
 export function scarpFolds(
   source: string, options?: ScarpFoldingOptions
