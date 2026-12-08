@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import type { Dir, OpenDirOptions } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { findProjectManifest } from '../src/projectManifest';
@@ -135,6 +137,50 @@ test('rejects oversized input before reading it into extension host memory', asy
   const file = path.join(root, 'src', 'main.srp');
   await fs.truncate(file, 64 * 1024 * 1024 + 1);
   await assert.rejects(snapshotProjectDisk(root), /source bytes exceed the disk snapshot limit/);
+});
+
+test('large directory batches respect the exact remaining shared budget and close on overflow', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scarp-directory-budget-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const large = path.join(root, 'large');
+  await fs.mkdir(large);
+  await fs.writeFile(path.join(root, 'scarp.project'), 'project "budget" {}\n');
+  await fs.writeFile(path.join(large, 'ignored.txt'), '');
+  const [ignored] = await fs.readdir(large, { withFileTypes: true });
+
+  // The fake directory supplies entries lazily. An eager readdir() will see
+  // only the placeholder on disk and cannot detect the overflow.
+  const nativeFs = createRequire(__filename)('node:fs/promises') as typeof fs;
+  const open = nativeFs.opendir;
+  let offered = 1_000_000;
+  let yielded = 0;
+  let closed = 0;
+  t.mock.method(nativeFs, 'opendir', async (directory: string, options?: OpenDirOptions) => {
+    if (directory !== large) { return open(directory, options); }
+    assert.equal(options?.bufferSize, 64);
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          for (let index = 0; index < offered; index++) {
+            yielded++;
+            yield ignored;
+          }
+        } finally {
+          closed++;
+        }
+      }
+    } as Dir;
+  });
+
+  await assert.rejects(snapshotProjectDisk(root), /too many filesystem entries/);
+  assert.equal(yielded, 19_999, 'read only remaining budget plus the overflow entry');
+  assert.equal(closed, 1, 'early exit closes the directory iterator');
+
+  offered = 19_998;
+  yielded = 0;
+  assert.equal((await snapshotProjectDisk(root)).size, 1);
+  assert.equal(yielded, 19_998, 'the exact remaining budget is accepted');
+  assert.equal(closed, 2);
 });
 
 test('standalone source navigation uses the same bounded snapshot without a manifest', async t => {
