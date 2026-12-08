@@ -107,14 +107,19 @@ export async function snapshotProjectDisk(
 
   while (stack.length) {
     const { directory, depth } = stack.pop()!;
-    const children = await fs.readdir(directory, { withFileTypes: true });
-    children.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-
-    for (const child of children) {
+    // readdir() allocates the complete directory before we can enforce the
+    // project-wide entry limit. Read bounded batches instead, closing the
+    // iterator even when an over-budget directory needs an early exit.
+    const children = [];
+    for await (const child of await fs.opendir(directory, { bufferSize: 64 })) {
       if (++entries > MAX_ENTRIES) {
         throw new Error('Scarp project has too many filesystem entries to verify safely.');
       }
+      children.push(child);
+    }
+    children.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
+    for (const child of children) {
       const absolute = path.join(directory, child.name);
       const relative = path.relative(rootPath, absolute);
 

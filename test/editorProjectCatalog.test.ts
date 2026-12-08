@@ -167,3 +167,89 @@ test('entry path helpers reject mutated unsafe entries and parent folders', () =
   assert.equal(projectEntryPath({ ...project, entry: '../bad.srp' }), undefined);
   assert.equal(projectEntryPath({ ...project, root: '../bad' }), undefined);
 });
+
+test('compiler-valid compact manifests and inline comments remain visible', () => {
+  const layouts = [
+    'project "compact" { version: "1.2.3" type: "application" entry: "src/main.srp" dependencies {} }',
+    '\ufeffproject "compact" { // opening\r\n' +
+      ' entry: "src/main.srp" // entry point\r\n' +
+      ' version: "1.2.3" type: "application"\r\n' +
+      ' dependencies { // no dependencies\r\n' +
+      ' }\r\n' +
+      '} // finished',
+    'project\n"compact"\n{\n' +
+      'type:\n"application"\nentry\n:\n"src/main.srp"\n' +
+      'version: "1.2.3"\n}'
+  ];
+  for (const content of layouts) {
+    const catalog = catalogScarpProjects([candidate('scarp.project', content)]);
+    assert.deepEqual(catalog.issues, [], content);
+    assert.deepEqual(catalog.projects, [{
+      name: 'compact', version: '1.2.3', entry: 'src/main.srp',
+      root: '', manifest: 'scarp.project', kind: 'declarative-v2'
+    }]);
+  }
+});
+
+test('layout and comments cannot bypass exact fields or safe-path validation', () => {
+  const base = 'project "name" { version: "1.2.3" type: "application" entry: "src/main.srp" }';
+  for (const content of [
+    base.replace('src/main.srp', '../escape.srp // false comment'),
+    base.replace('src/main.srp', 'src//main.srp'),
+    base.replace('src/main.srp', 'src/\u0085main.srp'),
+    base.replace('"name"', '"a//b"'),
+    base.replace('1.2.3', '1.2.3-alpha..1'),
+    base.replace('1.2.3', '1.2.3-01'),
+    base.replace('1.2.3', '1.2.3+'),
+    base.replace('entry:', 'extra: "fake" entry:'),
+    base.replace('entry:', 'entry: "one.srp" entry:'),
+    base.replace('entry:', 'dependencies { package: "invented" } entry:'),
+    base.replace('entry:', 'dependencies {} dependencies {} entry:'),
+    base.replace('type: "application"', 'type: "multi\nline"'),
+    base.slice(0, -1),
+    base + 'extra ',
+    base + '/* unsupported comment */'
+  ]) {
+    const catalog = catalogScarpProjects([candidate('scarp.project', content)]);
+    assert.equal(catalog.projects.length, 0, content);
+    assert.equal(catalog.issues[0]?.kind, 'unrecognized', content);
+  }
+});
+
+test('the lowercase preferred manifest cannot silently fall back to a legacy sibling', () => {
+  const name = 'project/scarp.project';
+  const upper = candidate('project/Scarp.project', legacy('legacy'));
+  const picked = catalogScarpProjects([upper, candidate(name, v2('actual'))]);
+  assert.equal(picked.projects[0]?.manifest, name);
+  assert.equal(picked.projects[0]?.name, 'actual');
+  assert.deepEqual(picked.issues.map(issue => [issue.manifest, issue.kind]), [
+    [upper.filename, 'duplicate']
+  ]);
+
+  for (const content of ['not a manifest', 'x'.repeat(4097)]) {
+    const lower = candidate(name, content);
+    const catalog = catalogScarpProjects([upper, lower]);
+    assert.deepEqual(catalog, catalogScarpProjects([lower, upper]));
+    assert.deepEqual(catalog.projects, []);
+    assert.deepEqual(catalog.issues.map(issue => [issue.manifest, issue.kind]), [
+      [name, content.length > 4096 ? 'oversized' : 'unrecognized'],
+      [upper.filename, 'duplicate']
+    ]);
+  }
+});
+
+test('preview budgets and UTF-8 names remain byte-based for compact layouts', () => {
+  const entry = 'src/日本語.srp';
+  const name = 'अ'.repeat(32);
+  const content = 'project "' + name + '" { version: "1.2.3+001" type: "application" entry: "' + entry + '" }';
+  const exact = Buffer.byteLength(content);
+  const accepts = catalogScarpProjects([candidate('scarp.project', content)],
+    { maxManifestBytes: exact });
+  assert.equal(accepts.projects[0]?.name, name);
+  assert.equal(accepts.projects[0]?.entry, entry);
+  const nameTooLong = catalogScarpProjects([candidate('scarp.project', content.replace(name, name + 'x'))]);
+  assert.equal(nameTooLong.issues[0]?.kind, 'unrecognized');
+  const bytesTooLong = catalogScarpProjects([candidate('scarp.project', content)],
+    { maxManifestBytes: exact - 1 });
+  assert.equal(bytesTooLong.issues[0]?.kind, 'oversized');
+});
