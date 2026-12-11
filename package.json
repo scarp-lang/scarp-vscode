@@ -416,8 +416,8 @@
         "scarp.maxBigIntDigits": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 1000000,
-          "description": "Optional --max-bigint-digits interpreter budget. Published Scarp v0.0.6-alpha.9+ only; earlier compilers reject this flag. Limits both raw constructor digits and normalized result digits; defaults to 10,000 if unset, and the compiler ceiling is 1,000,000. 0 disables BigInt construction. No effect on static Verify."
+          "maximum": 1000000000,
+          "description": "Optional --max-bigint-digits interpreter budget. Published Scarp v0.0.6-alpha.9+ only; earlier compilers reject this flag. Limits both raw constructor digits and normalized result digits; defaults to 10,000 if unset, and Scarp v0.0.8-alpha.2 supports up to 1,000,000,000 on x64. The selected compiler may enforce a lower limit. 0 disables BigInt construction. No effect on static Verify."
         },
         "scarp.maxBigIntBytes": {
           "type": "integer",

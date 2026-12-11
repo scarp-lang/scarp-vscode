@@ -1,0 +1,41 @@
+name: Published v0.0.8-alpha.2 native compiler qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  published-native-v008-alpha2:
+    name: Published v0.0.8-alpha.2 package and Extension Host (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mirrors the existing published package gate: x64 Linux/Windows,
+        # Apple Silicon macOS. The installer rejects other architectures.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Verify and run the independently pinned official compiler
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SCARP_NATIVE_PACKAGE_VERSION: 0.0.8-alpha.2
+        run: node scripts/verify-published-compiler.cjs
+      - name: Exercise the published compiler in the Extension Host (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          SCARP_TEST_SUITE: published
+        run: xvfb-run -a npm run test:integration
+      - name: Exercise the published compiler in the Extension Host (Windows/macOS)
+        if: matrix.os != 'ubuntu-latest'
+        env:
+          SCARP_TEST_SUITE: published
+        run: npm run test:integration

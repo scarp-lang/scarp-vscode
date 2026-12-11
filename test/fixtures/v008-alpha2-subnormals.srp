@@ -1,0 +1,10 @@
+// Published v0.0.8-alpha.2: one and two units of the smallest binary64 subnormal.
+print(median([5e-324, 1e-323]) == 1e-323);
+print(quantile([1.5e-323, 5e-324, 1e-323], 0.25) == 1e-323);
+
+// The mean underflows if rounded before the nonzero interval is applied.
+bind x = [0.0, 0.75];
+bind y = [1.5e-323, 0.0];
+bind prefix = sample_cumulative_area(x, y);
+print(sample_area(x, y) == 5e-324);
+print(prefix[0] == 0.0, prefix[1] == 5e-324);

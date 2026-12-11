@@ -41,6 +41,20 @@ test('inventory observations include byte count and skipped paths', () => {
   assert.match(content, /invalid-utf8/);
   assert.match(content, /bad\.srp/);
 });
+test('uncollected inputs are not reported as verified empty results', () => {
+  const uncollected = formatScarpWorkspaceReport(graph());
+  assert.match(uncollected, /Disk inventory issues \| not recorded/);
+  assert.match(uncollected, /Recognized projects \| not scanned/);
+  assert.match(uncollected, /Browse Nested Workspace Projects/);
+  assert.doesNotMatch(uncollected, /## Projects/);
+
+  const scanned = formatScarpWorkspaceReport(graph(),
+    { byteCount: 0, sources: [], issues: [] }, catalogScarpProjects([]));
+  assert.match(scanned, /Disk inventory issues \| 0/);
+  assert.match(scanned, /Recognized projects \| 0/);
+  assert.match(scanned, /No supported project preview entries/);
+  assert.doesNotMatch(scanned, /Browse Nested Workspace Projects/);
+});
 test('recognized projects appear with modern and legacy formats', () => {
   const projects = catalogScarpProjects([
     {
@@ -55,6 +69,7 @@ test('recognized projects appear with modern and legacy formats', () => {
   ]);
   const text = formatScarpWorkspaceReport(graph(), undefined, projects);
   assert.match(text, /## Projects/);
+  assert.match(text, /Recognized projects \| 2/);
   assert.match(text, /declarative-v2/);
   assert.match(text, /legacy-v1/);
   assert.match(text, /app\/src\/main\.srp/);

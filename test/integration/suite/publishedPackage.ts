@@ -19,7 +19,7 @@ export async function run(): Promise<void> {
   const binary = process.env.SCARP_TEST_BINARY;
   const installRoot = process.env.SCARP_PUBLISHED_INSTALL_ROOT;
   const publishedVersion = process.env.SCARP_PUBLISHED_VERSION;
-  assert.match(publishedVersion || '', /^(?:0\.0\.6-alpha\.(?:17|19)|0\.0\.7-alpha\.[12])$/,
+  assert.match(publishedVersion || '', /^(?:0\.0\.6-alpha\.(?:17|19)|0\.0\.7-alpha\.[12]|0\.0\.8-alpha\.2)$/,
     'The native installer must export the exact independently pinned version');
   assert.ok(binary && path.isAbsolute(binary), 'Verified official compiler path is required');
   assert.ok(installRoot && path.isAbsolute(installRoot),
