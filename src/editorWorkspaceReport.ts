@@ -77,8 +77,8 @@ export function formatScarpWorkspaceReport(
       ['Graph issues', String(graph.issues.length)],
       ['Graph root modules', String(graph.roots.length)],
       ['Workspace input bytes', String(inventory?.byteCount ?? 'not recorded')],
-      ['Disk inventory issues', String(inventory?.issues.length ?? 0)],
-      ['Recognized projects', String(projects?.projects.length ?? 0)],
+      ['Disk inventory issues', String(inventory?.issues.length ?? 'not recorded')],
+      ['Recognized projects', String(projects?.projects.length ?? 'not scanned')],
       ['Lexical source lines', String(metrics?.lines ?? 'not recorded')],
       ['Outlined functions', String(metrics?.functions ?? 'not recorded')],
       ['Maximum bracket nesting', String(metrics?.maximumDepth ?? 'not recorded')]
@@ -97,6 +97,9 @@ export function formatScarpWorkspaceReport(
         ])
       ), '');
     }
+  } else {
+    lines.push('Project manifests were not scanned in this source report. ' +
+      'Use Scarp: Browse Nested Workspace Projects to inspect them.', '');
   }
   if (inventory) {
     lines.push('## Source structure', '');

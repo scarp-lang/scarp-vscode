@@ -43,7 +43,7 @@ test('alpha.9 exact BigInt limits are explicit and preserve older compiler defau
   ]);
   assert.deepEqual(budgetArguments({ maxBigIntDigits: 1_000_000 } as BudgetSettings),
     ['--max-bigint-digits', '1000000']);
-  for (const bad of [-1, 1.5, Infinity, NaN, 1_000_001,
+  for (const bad of [-1, 1.5, Infinity, NaN, 1_000_000_001,
     Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => budgetArguments({ maxBigIntDigits: bad } as BudgetSettings),
       /Invalid Scarp execution limit: maxBigIntDigits/);
@@ -98,3 +98,17 @@ test('published alpha.13 settings describe shared collection quotas and explicit
   assert.deepEqual(budgetArguments({} as BudgetSettings), []);
 });
 
+
+test('forwards explicit digit limits available since Scarp v0.0.8-alpha.2', () => {
+  for (const digits of [1_000_001, 1_000_000_000]) {
+    assert.deepEqual(budgetArguments({ maxBigIntDigits: digits } as BudgetSettings),
+      ['--max-bigint-digits', String(digits)]);
+  }
+});
+
+test('the editor uses the current x64 ceiling and explains compiler-owned limits', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+  const digitLimit = pkg.contributes.configuration.properties['scarp.maxBigIntDigits'];
+  assert.equal(digitLimit.maximum, 1_000_000_000);
+  assert.match(digitLimit.description, /selected compiler.*lower/i);
+});

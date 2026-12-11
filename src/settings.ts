@@ -1,3 +1,5 @@
+const CURRENT_X64_MAX_BIGINT_DIGITS = 1_000_000_000;
+
 export const BUDGET_SETTINGS = [
   ['maxSteps', '--max-steps'],
   ['maxPrints', '--max-prints'],
@@ -24,8 +26,8 @@ export function budgetArguments(settings: BudgetSettings): string[] {
     const value = settings[key];
     if (value === undefined) { continue; }
     if (!Number.isSafeInteger(value) || value < 0 ||
-        (key === 'maxBigIntDigits' && value > 1_000_000)) {
-      // Published Scarp alpha.9 has an absolute decimal digit ceiling.
+        (key === 'maxBigIntDigits' && value > CURRENT_X64_MAX_BIGINT_DIGITS)) {
+      // Older compiler versions and other targets still enforce their own ceiling.
       throw new Error('Invalid Scarp execution limit: ' + key);
     }
     args.push(flag, String(value));

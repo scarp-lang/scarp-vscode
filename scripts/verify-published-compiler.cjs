@@ -19,9 +19,6 @@ const run = promisify(execFile);
 // Backward compatibility and the latest independently reviewed native assets.
 // Normal setup never reads this CI-only selector.
 const VERSION = process.env.SCARP_NATIVE_PACKAGE_VERSION || '0.0.6-alpha.17';
-if (!['0.0.6-alpha.17', '0.0.6-alpha.19', '0.0.7-alpha.1', '0.0.7-alpha.2'].includes(VERSION)) {
-  throw new Error('Unsupported CI native package version: ' + VERSION);
-}
 const TAG = 'v' + VERSION;
 const OFFICIAL_RELEASE = 'https://api.github.com/repos/scarp-lang/scarp/releases/tags/' + TAG;
 
@@ -83,8 +80,26 @@ const PINNED_SHA256 = Object.freeze({
       archive: '08aa0b3d0f4b8458a016abce9d403a5cfd1bf19255954c276c79c033932d1ffe',
       checksum: 'd338b5c0d534850f26b0d0ec1415fa9e4ff1d0ed80ef47361c7c904e4438838d'
     }
+  },
+  '0.0.8-alpha.2': {
+    'x86_64-pc-windows-msvc': {
+      archive: '3e464b80a48d366b22104d13e562be3300fd6712299c83f73d6cb88332031cb2',
+      checksum: 'dec38194915ab2fd5b878dcf483766a646df973992b4bc9ef4cf717eeaf1ddb9'
+    },
+    'x86_64-unknown-linux-gnu': {
+      archive: '0eb7f04b2589792e0cf10490b0d01f2286599f6e0099d647b5fc0b4943c23d71',
+      checksum: 'd7fc6f392fde75ad03a9ff1636429f13f1fcc85f522fb8e899b7ec94feedec66'
+    },
+    'aarch64-apple-darwin': {
+      archive: 'd5103d317ca5d9ebb96a7bb569d2365e33066e267d683b008cb506521460d806',
+      checksum: 'b657db2f31ed67ab0a9ce70378f5c0d7784ef1f19eef67904c80618fd73709f8'
+    }
   }
 });
+
+if (!Object.hasOwn(PINNED_SHA256, VERSION)) {
+  throw new Error('Unsupported CI native package version: ' + VERSION);
+}
 
 async function runCompiler(binary, args, cwd) {
   return run(binary, args, {
@@ -226,6 +241,17 @@ async function main() {
     } finally {
       await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
+  }
+
+  if (VERSION === '0.0.8-alpha.2') {
+    const fixture = path.resolve('test', 'fixtures', 'v008-alpha2-subnormals.srp');
+    const expected = await fs.readFile(fixture.replace(/\.srp$/, '.stdout'), 'utf8');
+    const verified = await runCompiler(actualBinary, ['verify', '--diagnostic-format=json', '--', fixture]);
+    assert.equal(verified.stdout, '', 'Verify must not execute the subnormal regression fixture');
+    assert.equal(verified.stderr, '');
+    const executed = await runCompiler(actualBinary, ['exec', '--', fixture]);
+    assert.equal(executed.stdout.replace(/\r\n/g, '\n'), expected.replace(/\r\n/g, '\n'));
+    assert.equal(executed.stderr, '');
   }
 
   // A second explicit install must reuse a valid existing executable and
