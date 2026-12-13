@@ -124,3 +124,13 @@ test('reporting lexical issues never incorrectly claims compiler verification', 
   assert.match(text, /official Scarp compiler defines/);
   assert.ok(!text.includes('All project tests passed'));
 });
+
+test('module order is ordinal and independent of locale or canonical folding', () => {
+  const names = ['\u00e9.srp', 'e\u0301.srp', 'a.srp', 'Z.srp'];
+  const files = names.map(file => ({file, source: 'print(1);'}));
+  const a = formatScarpWorkspaceReport(buildScarpImportGraph(files));
+  const b = formatScarpWorkspaceReport(buildScarpImportGraph([...files].reverse()));
+  assert.equal(a, b);
+  const firstCells = [...a.matchAll(/^\| ([^|]+\.srp) \|/gm)].map(match => match[1]);
+  assert.deepEqual(firstCells, [...names].sort());
+});

@@ -18,7 +18,13 @@ function safeCell(value: string): string {
     .replace(/([|<>\[\]*_\x60!])/g, '\\$1');
 }
 function stableItems<T>(items: readonly T[], key: (item: T) => string): T[] {
-  return [...items].sort((a, b) => key(a).localeCompare(key(b)));
+  // Files whose encodings are canonically equivalent can be distinct paths.
+  // Compare exact ordinal keys so host collation cannot tie or reorder them.
+  return [...items].sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
 }
 function line(parts: string[]): string {
   return '| ' + parts.map(safeCell).join(' | ') + ' |';
