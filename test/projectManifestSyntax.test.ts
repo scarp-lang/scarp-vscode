@@ -137,3 +137,27 @@ test('manifest strings recognize only quote and backslash escapes, with EOL reco
     token.scopes.includes('support.type.property-name.scarp-project')),
   'A malformed string cannot color every subsequent manifest field');
 });
+
+test('manifest keywords do not depend on same-line punctuation', async () => {
+  const grammar = await tokenizer();
+  // The compiler permits whitespace and line comments between every token.
+  for (const [word, scope] of [
+    ['project', 'keyword.declaration.scarp-project'],
+    ['version', 'support.type.property-name.scarp-project'],
+    ['entry', 'support.type.property-name.scarp-project'],
+    ['type', 'support.type.property-name.scarp-project'],
+    ['dependencies', 'keyword.other.dependencies.scarp-project']
+  ]) {
+    for (const suffix of ['', '   ', ' // next token starts below']) {
+      assert.ok(highlighted('  ' + word + suffix, word, scope, grammar), word + suffix);
+    }
+    for (const other of [
+      'unknown-' + word, word + '-extra', word + '_extra', word + '2'
+    ]) {
+      // A hyphen is part of a compiler word, unlike a TextMate word boundary.
+      assert.ok(!highlighted(other + ': "value"', word, scope, grammar), other);
+      assert.ok(!highlighted(other + ' {}', word, scope, grammar), other);
+      assert.ok(!highlighted(other + ' "value"', word, scope, grammar), other);
+    }
+  }
+});
