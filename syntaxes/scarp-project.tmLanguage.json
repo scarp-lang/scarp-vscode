@@ -52,7 +52,7 @@
       "patterns": [
         {
           "name": "keyword.declaration.scarp-project",
-          "match": "\\bproject\\b(?=\\s*\")"
+          "match": "(?<![A-Za-z0-9_-])project(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -60,11 +60,11 @@
       "patterns": [
         {
           "name": "support.type.property-name.scarp-project",
-          "match": "\\b(?:version|entry|type)\\b(?=\\s*:)"
+          "match": "(?<![A-Za-z0-9_-])(?:version|entry|type)(?![A-Za-z0-9_-])"
         },
         {
           "name": "keyword.other.dependencies.scarp-project",
-          "match": "\\bdependencies\\b(?=\\s*\\{)"
+          "match": "(?<![A-Za-z0-9_-])dependencies(?![A-Za-z0-9_-])"
         }
       ]
     },
