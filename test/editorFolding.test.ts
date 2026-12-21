@@ -111,11 +111,41 @@ test('outer literal-related folds win shared opening lines but string gates rema
   assert.deepEqual(scarpFolds(source, { foldParens: false }).map(f => [f.kind, f.start, f.end]), [['string', 0, 1]]);
 });
 
-test('zero minimum never emits single-line folds and all fold categories honor candidate bounds', () => {
+test('zero minimum never emits single-line folds and dense comments and imports stay foldable', () => {
   assert.deepEqual(scarpFolds('print(1);', { minimumLines: 0 }), []);
   const comments = Array.from({ length: 10 }, () => '// a\n// b\nprint(1);').join('\n');
   const imports = Array.from({ length: 10 }, (_, i) =>
     'import "a' + i + '.srp" as a;\nimport "b' + i + '.srp" as b;\n').join('\n');
-  assert.deepEqual(scarpFolds(comments, { maximumRanges: 1 }), []);
-  assert.deepEqual(scarpFolds(imports, { maximumRanges: 1 }), []);
+  assert.deepEqual(scarpFolds(comments, { maximumRanges: 1 }).map(f => [f.kind, f.start, f.end]), [['comment', 0, 1]]);
+  assert.deepEqual(scarpFolds(imports, { maximumRanges: 1 }).map(f => [f.kind, f.start, f.end]), [['imports', 0, 1]]);
+});
+
+test('a tight fold budget keeps top-level sections before nested ranges', () => {
+  const src = '{\n {\n  print(1);\n }\n}\n{\n print(2);\n}';
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 2 }).map(f => [f.start, f.end]),
+    [[0, 4], [5, 7]]);
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 3 }).map(f => [f.start, f.end]),
+    [[0, 4], [1, 3], [5, 7]]);
+});
+
+test('large candidate sets retain the earliest sections instead of clearing all folds', () => {
+  const src = '{\n print(1);\n}\n'.repeat(200);
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 2 }).map(f => [f.start, f.end]),
+    [[0, 2], [3, 5]]);
+});
+
+test('the budget includes complete triple-quoted strings without crowding out outer sections', () => {
+  const src = '{\n """hello\n  world"""\n}\n{\n print(2);\n}';
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 2 }).map(f => f.kind),
+    ['structure', 'structure']);
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 3 }).map(f => f.kind),
+    ['structure', 'string', 'structure']);
+});
+
+test('only the earliest sections at the cutoff nesting depth are included', () => {
+  const src = '{\n {\n  {\n   print(1);\n  }\n }\n {\n  print(2);\n }\n}';
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 2 }).map(f => [f.start, f.end]),
+    [[0, 9], [1, 5]]);
+  assert.deepEqual(scarpFolds(src, { maximumRanges: 3 }).map(f => [f.start, f.end]),
+    [[0, 9], [1, 5], [6, 8]]);
 });
