@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — v0.1.6 development
+## 0.1.7 — experimental pre-release candidate
+
+- Fold complete triple-quoted multiline strings, prioritize top-level declarations when fold ranges are limited, and expand selection from exact raw or multiline string content to the full literal without crossing structural boundaries. Includes real Extension Host regression coverage.
+
+## Development changes since v0.1.6
 
 - Recognize published Scarp v0.0.7-alpha.3 raw and triple-quoted strings in TextMate and bounded editor scanners. Add declaration-only generic function Outline, scope-aware value parameter completion and explicit generic call highlighting. These remain lexical hints; the compiler resolves types and constraints. Add a pinned alpha.3 interpreter and Extension Host qualification job while retaining existing compatibility gates.
 
