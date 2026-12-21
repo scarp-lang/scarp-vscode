@@ -19,7 +19,7 @@ export async function run(): Promise<void> {
   const binary = process.env.SCARP_TEST_BINARY;
   const installRoot = process.env.SCARP_PUBLISHED_INSTALL_ROOT;
   const publishedVersion = process.env.SCARP_PUBLISHED_VERSION;
-  assert.match(publishedVersion || '', /^(?:0\.0\.6-alpha\.(?:17|19)|0\.0\.7-alpha\.[12])$/,
+  assert.match(publishedVersion || '', /^(?:0\.0\.6-alpha\.(?:17|19)|0\.0\.7-alpha\.[12]|0\.0\.8-alpha\.1)$/,
     'The native installer must export the exact independently pinned version');
   assert.ok(binary && path.isAbsolute(binary), 'Verified official compiler path is required');
   assert.ok(installRoot && path.isAbsolute(installRoot),
@@ -105,6 +105,44 @@ export async function run(): Promise<void> {
       await vscode.commands.executeCommand('scarp.checkFile', wrongUri);
       assert.ok(vscode.languages.getDiagnostics(wrongUri).some(item =>
         item.source === 'Scarp' && item.severity === vscode.DiagnosticSeverity.Error));
+    }
+
+    if (publishedVersion === '0.0.8-alpha.1') {
+      const featureUri = vscode.Uri.file(path.join(tempRoot, 'alpha8 option lookups.srp'));
+      const featureSource = [
+        'pure funcra fetch<K: MapKey, V>(items: map<K, V>, key: K) -> option<V> {',
+        '    return map_get(items, key);',
+        '}',
+        'assert(fetch([map: "answer": 42], "answer") == new option<integer>::Some(42));',
+        'assert(array_get([array: 1], -1) == new option<integer>::None());',
+        'assert(list_get([list: 1], 0) == new option<integer>::Some(1));',
+        ''
+      ].join('\n');
+      await fs.writeFile(featureUri.fsPath, featureSource, 'utf8');
+      const feature = await vscode.workspace.openTextDocument(featureUri);
+      await vscode.window.showTextDocument(feature, { preview: false });
+      await vscode.commands.executeCommand('scarp.checkFile', featureUri);
+      assert.equal(vscode.languages.getDiagnostics(featureUri).length, 0);
+      for (const [line, name] of [[1, 'map_get'], [4, 'array_get'], [5, 'list_get']] as const) {
+        const start = feature.lineAt(line).text.indexOf(name);
+        assert.ok(start >= 0);
+        const hover = await vscode.commands.executeCommand<vscode.Hover[]>(
+          'vscode.executeHoverProvider', featureUri, new vscode.Position(line, start + 2));
+        assert.ok(hover?.some(item => item.contents.some(content =>
+          (typeof content === 'string' ? content : content.value).includes('v0.0.8-alpha.1'))), name);
+        const signature = await vscode.commands.executeCommand<vscode.SignatureHelp>(
+          'vscode.executeSignatureHelpProvider', featureUri,
+          new vscode.Position(line, start + name.length + 1));
+        assert.ok(signature?.signatures.some(item => item.label.startsWith(name + '(')), name);
+      }
+      const badUri = vscode.Uri.file(path.join(tempRoot, 'alpha8 invalid key.srp'));
+      await fs.writeFile(badUri.fsPath, 'print(map_get([map: 1: true], "1"));\n', 'utf8');
+      const badKey = await vscode.workspace.openTextDocument(badUri);
+      await vscode.window.showTextDocument(badKey, { preview: false });
+      await vscode.commands.executeCommand('scarp.checkFile', badUri);
+      assert.ok(vscode.languages.getDiagnostics(badUri).some(item =>
+        item.source === 'Scarp' && item.severity === vscode.DiagnosticSeverity.Error));
+      assert.equal(await fs.readFile(featureUri.fsPath, 'utf8'), featureSource);
     }
 
     // A fast-running native program may exit before we inspect the terminal

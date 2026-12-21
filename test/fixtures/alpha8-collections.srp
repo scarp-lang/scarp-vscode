@@ -1,0 +1,12 @@
+pure funcra fetch<K: MapKey, V>(items: map<K, V>, key: K) -> option<V> {
+    return map_get(items, key);
+}
+assert(fetch([map: "answer": 42], "answer") == new option<integer>::Some(42));
+assert(fetch([map: true: 7], false) == new option<integer>::None());
+assert(fetch([map: 7: "seven"], 7) == new option<string>::Some("seven"));
+assert(array_get([array: true, false], 1) == new option<boolean>::Some(false));
+assert(array_get([array: true, false], -1) == new option<boolean>::None());
+assert(array_get([array: 1, 2], 2) == new option<integer>::None());
+assert(list_get([list: "Scarp"], 0) == new option<string>::Some("Scarp"));
+assert(list_get([list: "Scarp"], 9) == new option<string>::None());
+assert(list_get([list: <integer>], 0) == new option<integer>::None());

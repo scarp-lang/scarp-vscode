@@ -515,3 +515,48 @@ test('alpha.3 explicit generic calls highlight names without mislabeling compari
     assert.ok(!hasScope(tokens(source, grammar), 'identity', 'entity.name.function.call.scarp'), source);
   }
 });
+
+test('published 0.0.7-alpha.5 tensor and fixed-width types receive exact scopes', async () => {
+  const grammar = await tokenizer();
+  const source = 'bind weights: tensor<float, 2, 2> = [[1.0, 2.0], [3.0, 4.0]];';
+  const parsed = tokens(source, grammar);
+  assert.ok(hasScope(parsed, 'tensor', 'support.type.scarp'));
+  assert.ok(hasScope(parsed, 'float', 'support.type.scarp'));
+  for (const name of ["i8","i16","i32","i64","i128","isize","u8","u16","u32","u64","u128","usize"]) {
+    assert.ok(hasScope(tokens('bind value: ' + name + ' = to_' + name + '(1);', grammar),
+      name, 'support.type.scarp'), name);
+    assert.ok(!hasScope(tokens('bind ' + name + '_helper = 0;', grammar),
+      name + '_helper', 'support.type.scarp'), name + ' longer identifier');
+  }
+  assert.ok(!hasScope(tokens('// tensor<float, 2>', grammar),
+    'tensor', 'support.type.scarp'));
+  assert.ok(!hasScope(tokens('print("tensor<float, 2>");', grammar),
+    'tensor', 'support.type.scarp'));
+});
+
+test('published 0.0.7-alpha.5 tensor, conversion and overflow calls are highlighted', async () => {
+  const grammar = await tokenizer();
+  for (const name of ["to_i8","to_i16","to_i32","to_i64","to_i128","to_isize","to_u8","to_u16","to_u32","to_u64","to_u128","to_usize","to_integer","wrapping_add","wrapping_sub","wrapping_mul","saturating_add","saturating_sub","saturating_mul","overflowing_add","overflowing_sub","overflowing_mul","matmul","tensor_item","tensor_reshape","tensor_broadcast","tensor_transpose","tensor_concat","tensor_sum","tensor_sum_axis","tensor_neg","tensor_square","tensor_exp","tensor_log","tensor_relu","tensor_sigmoid","tensor_tanh","tensor_softplus","tensor_add_backward","tensor_sub_backward","tensor_mul_backward","tensor_div_backward","tensor_matmul_backward","tensor_sum_axis_backward","tensor_concat_backward","tensor_sigmoid_backward","tensor_tanh_backward","value_grad","tensor_value_grad","tensor_sgd","tensor_adam_init","tensor_adam","tensor_adamw","scalar_square","scalar_exp","scalar_log","scalar_relu","scalar_sigmoid","scalar_tanh"]) {
+    assert.ok(hasScope(tokens('bind result = ' + name + '(value);', grammar),
+      name, 'support.function.builtin.scarp'), name);
+    for (const source of [
+      '// ' + name + '(value);',
+      'print("' + name + '(value)");',
+      'bind reference = ' + name + ';',
+      'bind result = ' + name + '_custom(value);'
+    ]) {
+      assert.ok(!hasScope(tokens(source, grammar), name,
+        'support.function.builtin.scarp'), source);
+    }
+    assert.ok(hasScope(tokens('pure funcra ' + name + '(value: integer) {', grammar),
+      name, 'entity.name.function.definition.scarp'), name + ' declaration');
+  }
+});
+
+test('alpha.8 collection lookups have bounded builtin lexical scopes', async () => {
+  const grammar = await tokenizer();
+  for (const name of ['map_get', 'array_get', 'list_get']) {
+    assert.ok(hasScope(tokens(`${name}(items, key);`, grammar), name, 'support.function.builtin.scarp'), name);
+    assert.ok(!hasScope(tokens(`${name}_custom(items, key);`, grammar), `${name}_custom`, 'support.function.builtin.scarp'), name);
+  }
+});

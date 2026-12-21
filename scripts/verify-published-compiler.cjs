@@ -19,7 +19,7 @@ const run = promisify(execFile);
 // Backward compatibility and the latest independently reviewed native assets.
 // Normal setup never reads this CI-only selector.
 const VERSION = process.env.SCARP_NATIVE_PACKAGE_VERSION || '0.0.6-alpha.17';
-if (!['0.0.6-alpha.17', '0.0.6-alpha.19', '0.0.7-alpha.1', '0.0.7-alpha.2'].includes(VERSION)) {
+if (!['0.0.6-alpha.17', '0.0.6-alpha.19', '0.0.7-alpha.1', '0.0.7-alpha.2', '0.0.8-alpha.1'].includes(VERSION)) {
   throw new Error('Unsupported CI native package version: ' + VERSION);
 }
 const TAG = 'v' + VERSION;
@@ -82,6 +82,20 @@ const PINNED_SHA256 = Object.freeze({
     'aarch64-apple-darwin': {
       archive: '08aa0b3d0f4b8458a016abce9d403a5cfd1bf19255954c276c79c033932d1ffe',
       checksum: 'd338b5c0d534850f26b0d0ec1415fa9e4ff1d0ed80ef47361c7c904e4438838d'
+    }
+  },
+  '0.0.8-alpha.1': {
+    'x86_64-pc-windows-msvc': {
+      archive: '8874c36065f438b5d2dd0edd332f1df29eb13b055bfa968786e620e19575b9f7',
+      checksum: '2e3c2a648ce6969ae60672b38520f777ce5ef104708129eab5bfc48d97136f6b'
+    },
+    'x86_64-unknown-linux-gnu': {
+      archive: '9d13fa9c2393d477d8d0dc6093ef9ecc6255402f74486a201ebf3b87f3b16661',
+      checksum: '1811dad028b37a71e489be87225d64a807d2b056fd7aff809c4fc0d97385cd8e'
+    },
+    'aarch64-apple-darwin': {
+      archive: '900900187f7430c2fa46a1f26f9198c0b874084e8aa621bdbaad971ee9792284',
+      checksum: 'a16506c62143f835d232fa78bb52cc297feb5f2cc28b54d3e40ccda44ec2b66e'
     }
   }
 });
@@ -183,6 +197,33 @@ async function main() {
       const entry = await runCompiler(actualBinary, ['exec'], project);
       assert.equal(entry.stdout.replace(/\r\n/g, '\n'), 'Hello from Scarp!\n');
       assert.equal(entry.stderr, '');
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
+
+  if (VERSION === '0.0.8-alpha.1') {
+    const workspace = await fs.mkdtemp(path.join(tempRoot, 'scarp-alpha8-collections-'));
+    try {
+      const filename = path.join(workspace, 'option lookups.srp');
+      await fs.copyFile(path.resolve('test', 'fixtures', 'alpha8-collections.srp'), filename);
+      const verified = await runCompiler(actualBinary, ['verify', '--diagnostic-format=json', '--', filename]);
+      assert.equal(verified.stdout, '');
+      assert.equal(verified.stderr, '');
+      const executed = await runCompiler(actualBinary, ['exec', '--', filename]);
+      assert.equal(executed.stdout, '', 'Every collection lookup assertion must succeed');
+      assert.equal(executed.stderr, '');
+      for (const [index, invalid] of [
+        'print(array_get([array: 1], true));',
+        'print(list_get([list: 1], "0"));',
+        'print(map_get([map: 1: true], "1"));',
+        'print(list_get([list: 1], 0, 2));'
+      ].entries()) {
+        const bad = path.join(workspace, 'invalid ' + index + '.srp');
+        await fs.writeFile(bad, invalid + '\n', 'utf8');
+        await assert.rejects(runCompiler(actualBinary, ['verify', '--', bad]),
+          error => error.code === 1 && error.stdout === '' && error.stderr.length > 0);
+      }
     } finally {
       await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

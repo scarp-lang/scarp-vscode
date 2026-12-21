@@ -35,6 +35,8 @@ const alpha16 = 'v0.0.6-alpha.16';
 const alpha17 = 'v0.0.6-alpha.17';
 const alpha18 = 'v0.0.6-alpha.18';
 const alpha7Series1 = 'v0.0.7-alpha.1';
+const alpha7Series5 = 'v0.0.7-alpha.5';
+const alpha8Series1 = 'v0.0.8-alpha.1';
 
 const HELP: Readonly<Record<string, ScarpBuiltinHelp>> = {
   topk: {
@@ -690,6 +692,153 @@ const HELP: Readonly<Record<string, ScarpBuiltinHelp>> = {
     introduced: alpha17,
     summary: 'Prompts for a typed Boolean value from the explicitly selected interactive input stream.',
     constraints: 'Impure; on alpha.17 exec and legacy run requires --interactive. Published alpha.18 exec accepts terminal prompts by default. Accepts only lowercase true or false with no surrounding whitespace. Invalid input reports E0084; immediate EOF reports E0055. Supports --input-file replay.'
+  },
+  matmul: {
+    name: "matmul",
+    signature: "matmul(left: tensor<float, ...>, right: tensor<float, ...>) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Multiplies the final two axes of source tensors.",
+    constraints: "Requires compatible matrix dimensions; leading batch dimensions broadcast. The result shape and operation budget are checked."
+  },
+  tensor_reshape: {
+    name: "tensor_reshape",
+    signature: "tensor_reshape(values: tensor<float, ...>, dim0: integer, ...) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Reshapes a tensor without copying its immutable cell storage.",
+    constraints: "Shape extents are nonnegative integer literals; the new shape must contain exactly the original number of cells."
+  },
+  tensor_broadcast: {
+    name: "tensor_broadcast",
+    signature: "tensor_broadcast(values: tensor<float, ...>, dim0: integer, ...) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Broadcasts a source tensor to an explicit shape.",
+    constraints: "Trailing axes must be compatible: an extent matches or has size one. An empty axis is supported."
+  },
+  tensor_transpose: {
+    name: "tensor_transpose",
+    signature: "tensor_transpose(values: tensor<float, ...>) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Swaps the last two tensor axes without mutating its values.",
+    constraints: "Requires rank at least two; produces a view with preserved immutable storage."
+  },
+  tensor_concat: {
+    name: "tensor_concat",
+    signature: "tensor_concat(left: tensor<float, ...>, right: tensor<float, ...>, axis: integer) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Concatenates tensors along one axis.",
+    constraints: "Both tensors must have equal rank and agree in every other axis. Nonempty concatenation may allocate new storage."
+  },
+  tensor_sum: {
+    name: "tensor_sum",
+    signature: "tensor_sum(values: tensor<float, ...>) -> float",
+    introduced: alpha7Series5,
+    summary: "Reduces all tensor cells into one scalar sum.",
+    constraints: "Checks finite arithmetic and execution budgets. An empty tensor contributes no cells."
+  },
+  tensor_sum_axis: {
+    name: "tensor_sum_axis",
+    signature: "tensor_sum_axis(values: tensor<float, ...>, axis: integer) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Sums tensor cells along one axis, removing that axis.",
+    constraints: "Axis must be a nonnegative integer literal within the tensor rank; the result has one fewer dimension."
+  },
+  tensor_value_grad: {
+    name: "tensor_value_grad",
+    signature: "tensor_value_grad(parameter: tensor<float, ...>, loss: float) -> (float, tensor<float, ...>)",
+    introduced: alpha7Series5,
+    summary: "Differentiates a bounded tensor expression with respect to one named tensor.",
+    constraints: "The loss must be a supported differentiable tensor expression under tensor_sum; custom calls and control flow are rejected."
+  },
+  value_grad: {
+    name: "value_grad",
+    signature: "value_grad(parameter: float, expression: float) -> (float, float)",
+    introduced: alpha7Series5,
+    summary: "Returns a scalar expression's value and derivative with respect to one named binding.",
+    constraints: "Supports bounded scalar arithmetic and documented scalar activations; does not differentiate arbitrary custom functions."
+  },
+  tensor_sgd: {
+    name: "tensor_sgd",
+    signature: "tensor_sgd(weights: tensor<float, ...>, gradient: tensor<float, ...>, rate: float) -> tensor<float, ...>",
+    introduced: alpha7Series5,
+    summary: "Returns a stochastic gradient descent parameter update.",
+    constraints: "Weights and gradient must share the same shape; no in-place mutation occurs."
+  },
+  tensor_adam_init: {
+    name: "tensor_adam_init",
+    signature: "tensor_adam_init(weights: tensor<float, ...>, beta1: float, beta2: float, epsilon: float) -> tuple",
+    introduced: alpha7Series5,
+    summary: "Creates immutable Adam optimizer checkpoint state.",
+    constraints: "The checkpoint records moments, completed step count and configuration; subsequent updates validate it."
+  },
+  tensor_adam: {
+    name: "tensor_adam",
+    signature: "tensor_adam(weights: tensor<float, ...>, gradient: tensor<float, ...>, state: tuple, rate: float) -> tuple",
+    introduced: alpha7Series5,
+    summary: "Updates weights and optimizer state using Adam.",
+    constraints: "Returns an updated weight tensor and a new state checkpoint. Shapes and hyperparameters are checked."
+  },
+  tensor_adamw: {
+    name: "tensor_adamw",
+    signature: "tensor_adamw(weights: tensor<float, ...>, gradient: tensor<float, ...>, state: tuple, rate: float, decay: float) -> tuple",
+    introduced: alpha7Series5,
+    summary: "Updates weights and optimizer state using AdamW.",
+    constraints: "Uses the same checkpoint rules as Adam with explicit weight decay; original tensors remain immutable."
+  },
+  to_u8: {
+    name: "to_u8",
+    signature: "to_u8(value: integer) -> u8",
+    introduced: alpha7Series5,
+    summary: "Converts an integer, BigInt or fixed-width integer to an unsigned 8-bit value.",
+    constraints: "Conversion requires exact representation in 0 through 255; out-of-range values produce a compiler/runtime diagnostic."
+  },
+  to_i128: {
+    name: "to_i128",
+    signature: "to_i128(value: integer) -> i128",
+    introduced: alpha7Series5,
+    summary: "Converts an integer, BigInt or fixed-width integer to a signed 128-bit value.",
+    constraints: "Conversion is explicit and range-checked; mixed-width arithmetic does not coerce automatically."
+  },
+  wrapping_add: {
+    name: "wrapping_add",
+    signature: "wrapping_add(left: T, right: T) -> T",
+    introduced: alpha7Series5,
+    summary: "Adds fixed-width integers modulo their declared width.",
+    constraints: "Both operands require the same fixed-width integer type; the wrapped result preserves that type."
+  },
+  saturating_add: {
+    name: "saturating_add",
+    signature: "saturating_add(left: T, right: T) -> T",
+    introduced: alpha7Series5,
+    summary: "Adds fixed-width integers, clamping overflow to a type boundary.",
+    constraints: "Both operands must have the same width-qualified type; unlike checked +, overflow does not throw."
+  },
+  map_get: {
+    name: 'map_get',
+    signature: 'map_get(items: map<K, V>, key: K) -> option<V>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(value) for a present key, or None for a missing key.',
+    constraints: 'Key must match the map key type: integer, boolean or string. Pure lookup; Some payloads remain subject to the compiler variant allocation budget.'
+  },
+  array_get: {
+    name: 'array_get',
+    signature: 'array_get(values: array<T, N>, index: integer) -> option<T>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(element) at a valid zero-based index, otherwise None.',
+    constraints: 'Negative and out-of-bounds integer indices return None. Some payloads remain subject to the compiler variant allocation budget.'
+  },
+  list_get: {
+    name: 'list_get',
+    signature: 'list_get(items: list<T>, index: integer) -> option<T>',
+    introduced: alpha8Series1,
+    summary: 'Returns Some(element) at a valid zero-based list index, otherwise None.',
+    constraints: 'Negative and out-of-bounds integer indices return None. Pure lookup; Some payloads remain subject to the compiler variant allocation budget.'
+  },
+  overflowing_add: {
+    name: "overflowing_add",
+    signature: "overflowing_add(left: T, right: T) -> (T, boolean)",
+    introduced: alpha7Series5,
+    summary: "Adds two fixed-width integers and reports arithmetic overflow.",
+    constraints: "Returns the wrapped result plus an overflow flag; both operands require the same fixed-width type."
   }
 };
 
