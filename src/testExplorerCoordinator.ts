@@ -312,6 +312,53 @@ export class ScarpTestCoordinator {
     return this.lane.run(project.id, signal, active => this.discoverNow(this.pin(project, active)));
   }
 
+  private async provePlan(pin: OperationPin, request: TestSelection, observer?: ProjectRunObserver): Promise<{
+    readonly supplied: DiscoveryResult;
+    readonly compiler: ReadyCompiler;
+    readonly plan: TestPlan;
+  }> {
+    const project = pin.project;
+    const supplied = this.cached.get(project.id);
+    if (!supplied || supplied.project.root !== project.root || request.projectId !== project.id) {
+      return operationError('stale-inventory', 'Refresh this Scarp project in Testing before choosing tests.');
+    }
+    await this.unchanged(pin, supplied.snapshot);
+    const compiler = await this.ports.compiler(project, pin.signal);
+    this.guard(pin);
+    if (!compilerMatches(supplied.compiler, compiler)) {
+      return operationError('changed', 'The configured Scarp compiler changed since discovery.');
+    }
+    if (!supplied.protocols.execution) {
+      return operationError('unsupported', 'This Scarp compiler does not support guarded test execution.');
+    }
+    const plan = planTestSelection(request, supplied.inventory, this.policy());
+    observer?.planned?.(plan);
+    if (!plan.steps.length) {
+      return operationError('empty', 'This Scarp operation selected no tests.');
+    }
+    const unfiltered = await this.invoke(pin, compiler, projectTestListArgv(project.root), 'list');
+    confirmTestListing(plan.inventory, discoveryReport(unfiltered, this.policy(1)));
+    for (const step of plan.steps) {
+      if (step.filter !== undefined) {
+        const filtered = await this.invoke(
+          pin, compiler, projectTestListArgv(project.root, step.filter), 'list'
+        );
+        confirmTestListing(step.expected, discoveryReport(filtered, this.policy(1)));
+      }
+    }
+    await this.unchanged(pin, supplied.snapshot);
+    return { supplied, compiler, plan };
+  }
+
+  preview(
+    project: TestProjectIdentity, request: TestSelection, signal?: AbortSignal
+  ): Promise<TestPlan> {
+    return this.lane.run(project.id, signal, async active => {
+      const inspected = await this.provePlan(this.pin(project, active), request);
+      return inspected.plan;
+    });
+  }
+
   run(
     project: TestProjectIdentity,
     request: TestSelection,
@@ -320,40 +367,9 @@ export class ScarpTestCoordinator {
   ): Promise<ProjectCompletion> {
     return this.lane.run(project.id, signal, async active => {
       const pin = this.pin(project, active);
-      const supplied = this.cached.get(project.id);
-      if (!supplied || supplied.project.root !== project.root || request.projectId !== project.id) {
-        return operationError('stale-inventory', 'Refresh this Scarp project in Testing before running it.');
-      }
-      await this.unchanged(pin, supplied.snapshot);
-      const verifiedCompiler = await this.ports.compiler(project, active);
-      this.guard(pin);
-      if (!compilerMatches(supplied.compiler, verifiedCompiler)) {
-        return operationError('changed', 'The configured Scarp compiler changed since discovery.');
-      }
-      if (!supplied.protocols.execution) {
-        return operationError('unsupported', 'This Scarp compiler does not support guarded test execution.');
-      }
-      const plan = planTestSelection(request, supplied.inventory, this.policy());
-      observer.planned?.(plan);
-      if (!plan.steps.length) {
-        return operationError('empty', 'This Scarp run selected no tests.');
-      }
-
-      // Prove all filters read-only before executing even the first test. A
-      // stale or ambiguous test group must not cause a partial surprise run.
-      const unfiltered = await this.invoke(
-        pin, verifiedCompiler, projectTestListArgv(project.root), 'list'
-      );
-      confirmTestListing(plan.inventory, discoveryReport(unfiltered, this.policy(1)));
-      for (const step of plan.steps) {
-        if (step.filter !== undefined) {
-          const filtered = await this.invoke(
-            pin, verifiedCompiler, projectTestListArgv(project.root, step.filter), 'list'
-          );
-          confirmTestListing(step.expected, discoveryReport(filtered, this.policy(1)));
-        }
-      }
-      await this.unchanged(pin, supplied.snapshot);
+      // Prove every filter before executing even one test. A stale selection
+      // cannot become a partial surprise run.
+      const { supplied, compiler: verifiedCompiler, plan } = await this.provePlan(pin, request, observer);
       const startedAt = Date.now();
       const outcomes: ExecutedCase[] = [];
       const protocol = supplied.protocols.v2 ? 2 : 1;

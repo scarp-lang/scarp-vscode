@@ -37,12 +37,20 @@ function isInput(relativePath: string, includeTestFixtures: boolean): boolean {
 }
 
 /** Detect rewrites even when a tool restores size/mtime after saving. */
-async function fingerprint(file: string, before: BigIntStats): Promise<string> {
+function confirmedActive(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new Error('Scarp test input snapshot cancelled.');
+  }
+}
+
+async function fingerprint(file: string, before: BigIntStats, signal?: AbortSignal): Promise<string> {
+  confirmedActive(signal);
   const hash = createHash('sha256');
   let readBytes = 0n;
   // Streaming keeps a concurrent file growth from allocating an unbounded
   // Buffer in the VS Code Extension Host.
-  for await (const chunk of createReadStream(file, { highWaterMark: 64 * 1024 })) {
+  for await (const chunk of createReadStream(file, { highWaterMark: 64 * 1024, signal })) {
+    confirmedActive(signal);
     const bytes = chunk as Buffer;
     readBytes += BigInt(bytes.length);
     if (readBytes > before.size || readBytes > BigInt(MAX_SOURCE_BYTES)) {
@@ -50,7 +58,9 @@ async function fingerprint(file: string, before: BigIntStats): Promise<string> {
     }
     hash.update(bytes);
   }
+  confirmedActive(signal);
   const after = await fs.stat(file, { bigint: true });
+  confirmedActive(signal);
   if (signature(before) !== signature(after) || readBytes !== before.size) {
     throw new Error('Scarp source changed while taking a disk snapshot: ' + file);
   }
@@ -94,10 +104,12 @@ export async function snapshotScarpSourceFile(filename: string): Promise<string>
 }
 
 export async function snapshotProjectDisk(
-  root: string, requireManifest = true, includeTestFixtures = false
+  root: string, requireManifest = true, includeTestFixtures = false, signal?: AbortSignal
 ): Promise<ProjectDiskSnapshot> {
+  confirmedActive(signal);
   const rootPath = path.resolve(root);
   const canonicalRoot = await fs.realpath(rootPath);
+  confirmedActive(signal);
   const result = new Map<string, string>();
   const stack: Array<{ directory: string; depth: number }> = [
     { directory: rootPath, depth: 0 }
@@ -106,11 +118,14 @@ export async function snapshotProjectDisk(
   let totalBytes = 0n;
 
   while (stack.length) {
+    confirmedActive(signal);
     const { directory, depth } = stack.pop()!;
     const children = await fs.readdir(directory, { withFileTypes: true });
+    confirmedActive(signal);
     children.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
     for (const child of children) {
+      confirmedActive(signal);
       if (++entries > MAX_ENTRIES) {
         throw new Error('Scarp project has too many filesystem entries to verify safely.');
       }
@@ -135,7 +150,7 @@ export async function snapshotProjectDisk(
           if (totalBytes > BigInt(MAX_SOURCE_BYTES)) {
             throw new Error('Scarp project source bytes exceed the disk snapshot limit.');
           }
-          const digest = await fingerprint(absolute, target);
+          const digest = await fingerprint(absolute, target, signal);
           const linkAfter = await fs.lstat(absolute, { bigint: true });
           if (signature(link) !== signature(linkAfter)) {
             throw new Error('Scarp source symlink changed during verification: ' + relative);
@@ -162,7 +177,7 @@ export async function snapshotProjectDisk(
         if (totalBytes > BigInt(MAX_SOURCE_BYTES)) {
           throw new Error('Scarp project source bytes exceed the disk snapshot limit.');
         }
-        result.set(relative, await fingerprint(absolute, stat));
+        result.set(relative, await fingerprint(absolute, stat, signal));
       }
 
       if (result.size > MAX_SCARP_FILES) {
@@ -171,6 +186,7 @@ export async function snapshotProjectDisk(
     }
   }
 
+  confirmedActive(signal);
   if (requireManifest && !result.has('scarp.project') && !result.has('Scarp.project')) {
     throw new Error('Scarp project manifest disappeared during verification.');
   }
