@@ -10,7 +10,9 @@ import {
   type ProjectTestPorts
 } from './testExplorerCoordinator';
 import { humanTestText, type ExecutedCase } from './testExplorerProtocol';
-import type { TestSelection } from './testExplorerSelection';
+import type { TestPlan, TestSelection } from './testExplorerSelection';
+import type { ProjectDiskSnapshot } from './projectDiskSnapshot';
+import type { WorkspaceTestRow } from './testExplorerReport';
 import {
   asPathKey, hasDirtyTestDocuments, projectFileUri, projectTestingInput, scanScarpTestProjects,
   testDiagnosticLocation, testProjectAllowed, type TestWorkspaceProject
@@ -47,8 +49,8 @@ const neverCancelledToken: vscode.CancellationToken = {
 
 export interface TestExplorerOptions {
   makePorts(project: (id: string) => TestWorkspaceProject | undefined): ProjectTestPorts;
-  report?(result: ProjectCompletion, row: TestWorkspaceProject): void;
-  showReport?(project?: TestWorkspaceProject): Promise<void>;
+  externalTaskBusy?(): boolean;
+  report?(result: ProjectCompletion, row: TestWorkspaceProject, snapshot: ProjectDiskSnapshot | undefined): void;
 }
 
 function controllerItemId(root: string, relative: string): string {
@@ -94,6 +96,7 @@ export class NativeScarpTesting implements vscode.Disposable {
   private disposed = false;
   private queueScan?: Promise<void>;
   private activeNativeRun = false;
+  private catalogCapped = false;
 
   constructor(private readonly options: TestExplorerOptions) {
     this.controller = vscode.tests.createTestController('scarp.projectTests', 'Scarp Project Tests');
@@ -129,14 +132,8 @@ export class NativeScarpTesting implements vscode.Disposable {
     this.watch('**/' + projectManifestGlob, true);
     this.watch('**/*.{srp,stdin,stdout,stderr}', false);
     this.resources.push(
-      vscode.commands.registerCommand('scarp.openTestExplorer', async () => {
-        await this.scan();
-        await vscode.commands.executeCommand('workbench.view.testing.focus');
-      }),
+      vscode.commands.registerCommand('scarp.openTestExplorer', () => this.openNativeView()),
       vscode.commands.registerCommand('scarp.refreshTestExplorer', () => this.refresh(neverCancelledToken)),
-      vscode.commands.registerCommand('scarp.showTestRunReport', () => this.options.showReport?.(
-        this.activeEditorProject()
-      )),
     );
   }
 
@@ -150,13 +147,72 @@ export class NativeScarpTesting implements vscode.Disposable {
     this.controller.dispose();
   }
 
-  private activeEditorProject(): TestWorkspaceProject | undefined {
-    const uri = vscode.window.activeTextEditor?.document.uri;
-    if (uri?.scheme !== 'file') { return undefined; }
-    return [...this.projects.values()]
-      .map(item => item.project)
-      .filter(item => projectTestingInput(item.root, uri.fsPath))
-      .sort((a, b) => b.root.length - a.root.length)[0];
+  async openNativeView(): Promise<void> {
+    await this.scan();
+    await vscode.commands.executeCommand('workbench.view.testing.focus');
+  }
+
+  currentProjects(): Array<{
+    readonly item: TestWorkspaceProject;
+    readonly inventory?: DiscoveryResult['inventory'];
+  }> {
+    if (!vscode.workspace.isTrusted || this.disposed) { return []; }
+    return [...this.projects.values()].filter(row => testProjectAllowed(row.project)).map(row => ({
+      item: row.project, inventory: row.latest?.inventory,
+    }));
+  }
+
+  readinessCapped(): boolean { return this.catalogCapped; }
+
+  busy(): boolean {
+    return this.activeNativeRun || [...this.projects.values()].some(state => state.root.busy);
+  }
+
+  readiness(): WorkspaceTestRow[] {
+    if (!vscode.workspace.isTrusted || this.disposed) { return []; }
+    return [...this.projects.values()].filter(row => testProjectAllowed(row.project)).map(row => {
+      const { project, latest } = row;
+      const availability = hasDirtyTestDocuments(project) ? 'unsaved' :
+        !latest ? (row.root.error || row.byPath.size ? 'stale' : 'undiscovered') :
+          latest.inventory.length ? 'ready' : 'no-tests';
+      return { label: project.label, project, availability, snapshot: latest };
+    });
+  }
+
+  discoveryFor(id: string): DiscoveryResult | undefined {
+    const view = this.projects.get(id);
+    return view && testProjectAllowed(view.project) ? view.latest : undefined;
+  }
+
+  inspectionCurrent(project: TestWorkspaceProject, discovery: DiscoveryResult): boolean {
+    const view = this.projects.get(project.id);
+    return !!view && view.latest === discovery && this.current(view, view.revision);
+  }
+
+  async previewSelection(project: TestWorkspaceProject, paths?: readonly string[]): Promise<TestPlan> {
+    const view = this.projects.get(project.id);
+    if (!view?.latest || this.options.externalTaskBusy?.() || this.activeNativeRun || view.root.busy) {
+      throw new Error('Scarp needs a discovered project and an idle compiler lane to preview a selection.');
+    }
+    view.root.busy = true;
+    try {
+      return await this.coordinator.preview(project, { projectId: project.id, include: paths });
+    } finally {
+      view.root.busy = false;
+    }
+  }
+
+  async rerun(projectId: string, paths: readonly string[]): Promise<void> {
+    const view = this.projects.get(projectId);
+    if (!view?.latest || !testProjectAllowed(view.project) || this.disposed ||
+        this.activeNativeRun || !paths.length || new Set(paths).size !== paths.length) {
+      throw new Error('Refresh Scarp Testing before requesting this rerun.');
+    }
+    const tests = paths.map(file => view.byPath.get(file));
+    if (tests.some(item => item === undefined)) {
+      throw new Error('A previously failing test is no longer discovered under the same path.');
+    }
+    await this.execute(new vscode.TestRunRequest(tests as vscode.TestItem[]), neverCancelledToken);
   }
 
   private watch(glob: string, manifest: boolean): void {
@@ -210,6 +266,7 @@ export class NativeScarpTesting implements vscode.Disposable {
     const linked = cancellationFor(token);
     const operation = scanScarpTestProjects(token, linked.signal).then(result => {
       if (this.disposed || generation !== this.scanGeneration || linked.signal.aborted) { return; }
+      this.catalogCapped = result.capped;
       this.applyCatalog(result.offered);
       if (result.capped) {
         const first = this.projects.values().next().value as ProjectViewState | undefined;
@@ -282,6 +339,10 @@ export class NativeScarpTesting implements vscode.Disposable {
     const selection = this.rows.get(node.id);
     if (!selection || selection.test || this.disposed || node.busy) { return; }
     const state = selection.state;
+    if (this.options.externalTaskBusy?.()) {
+      node.error = 'A Scarp workspace task is active. Refresh after it finishes.';
+      return;
+    }
     if (!testProjectAllowed(state.project)) {
       node.error = 'Trust this workspace to inspect Scarp test files.';
       return;
@@ -371,7 +432,7 @@ export class NativeScarpTesting implements vscode.Disposable {
   private async execute(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void> {
     if (this.disposed || token.isCancellationRequested) { return; }
     const running = this.controller.createTestRun(request, 'Scarp project tests', false);
-    if (this.activeNativeRun) {
+    if (this.activeNativeRun || this.options.externalTaskBusy?.()) {
       running.appendOutput('A Scarp Testing run is already active. Cancel it or wait for it to finish.\r\n');
       running.end();
       return;
@@ -449,7 +510,11 @@ export class NativeScarpTesting implements vscode.Disposable {
         for (const item of pending) { native.skipped(item); }
         return;
       }
-      this.options.report?.(completed, state.project);
+      try {
+        this.options.report?.(completed, state.project, state.latest?.snapshot);
+      } catch {
+        native.appendOutput('Scarp results are available; the optional local history could not be updated.\r\n');
+      }
       native.appendOutput(state.project.label + ': ' + completed.outcomes.length +
         ' executed in ' + completed.durationMs + ' ms.\r\n');
       for (const result of completed.outcomes) {

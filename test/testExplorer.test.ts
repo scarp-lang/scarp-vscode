@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProcessResult } from '../src/cli';
 import { advertisedTestProtocol, discoveryReport, executionReport, listedCase,
-  safeDiagnosticPath, testExecutionArgv, type ListedCase } from '../src/testExplorerProtocol';
+  safeDiagnosticPath, testExecutionArgv } from '../src/testExplorerProtocol';
 import { confirmTestListing, planTestSelection, testResultCoverage } from '../src/testExplorerSelection';
 import { ScarpTestCoordinator, type ProjectTestPorts, type TestProjectIdentity } from '../src/testExplorerCoordinator';
 

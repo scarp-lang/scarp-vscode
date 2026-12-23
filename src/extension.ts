@@ -41,6 +41,10 @@ import { registerNativeObjectExport } from './nativeObjectCommand';
 import { registerWorkspaceImportExplorer } from './editorWorkspaceExplorer';
 import { registerWorkspaceProjectExplorer } from './editorProjectExplorer';
 import { NativeScarpTesting } from './nativeScarpTesting';
+import { registerScarpTestHistory } from './testExplorerHistoryUi';
+import { ScarpWorkspaceTaskProvider } from './workspaceTaskProvider';
+import { NativeTestInspection } from './testExplorerInspection';
+import { ScarpFixtureActions } from './testFixtureActions';
 import { hasDirtyTestDocuments, testProjectAllowed } from './testExplorerWorkspace';
 import { humanTestText } from './testExplorerProtocol';
 import {
@@ -1439,7 +1443,11 @@ async function safe(action: () => Promise<void>): Promise<void> {
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Scarp');
   const diagnostics = vscode.languages.createDiagnosticCollection('scarp');
+  let localTestHistory: ReturnType<typeof registerScarpTestHistory> | undefined;
+  let workspaceScarpTasks: ScarpWorkspaceTaskProvider | undefined;
   const nativeScarpTesting = new NativeScarpTesting({
+    externalTaskBusy: () => workspaceScarpTasks?.engaged() === true,
+    report: (result, _, snapshot) => localTestHistory?.remember(result, snapshot),
     makePorts: project => ({
       windowsPaths: process.platform === 'win32',
       eligible: identity => {
@@ -1466,7 +1474,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
       snapshot: (identity, signal) => {
         if (signal.aborted) { throw new Error('Scarp testing was cancelled.'); }
-        return snapshotProjectDisk(identity.root, true, true);
+        return snapshotProjectDisk(identity.root, true, true, signal);
       },
       process: async (binary, args, request) => {
         const current = project(request.project.id);
@@ -1489,6 +1497,25 @@ export function activate(context: vscode.ExtensionContext): void {
       ),
     }),
   });
+  workspaceScarpTasks = new ScarpWorkspaceTaskProvider(() => nativeScarpTesting.busy());
+  const testInspection = new NativeTestInspection({
+    catalog: () => nativeScarpTesting.currentProjects(),
+    pin: id => nativeScarpTesting.discoveryFor(id),
+    current: (project, result) => nativeScarpTesting.inspectionCurrent(project, result),
+    previewPlan: (project, paths) => nativeScarpTesting.previewSelection(project, paths),
+    refreshView: () => nativeScarpTesting.openNativeView(),
+  });
+  const testFixtureActions = new ScarpFixtureActions({
+    catalog: () => nativeScarpTesting.currentProjects(),
+    current: id => nativeScarpTesting.discoveryFor(id)?.inventory,
+  });
+  localTestHistory = registerScarpTestHistory(context, {
+    currentProjects: () => nativeScarpTesting.currentProjects(),
+    readiness: () => nativeScarpTesting.readiness(),
+    readinessCapped: () => nativeScarpTesting.readinessCapped(),
+    openNativeView: () => nativeScarpTesting.openNativeView(),
+    rerun: (project, selected) => nativeScarpTesting.rerun(project, selected),
+  }, output);
   const owners = new DiagnosticOwners<vscode.Diagnostic>();
   const projectMonitors = new ProjectWatchRegistry(
     (root, pattern, changed) => {
@@ -1785,7 +1812,8 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => builtinCache.clear()),
     registerFileActionCodeLens(), ...registerScarpEditorProviders(),
     registerWorkspaceImportExplorer(output),
-    registerWorkspaceProjectExplorer(output), projectMonitors, nativeScarpTesting,
+    registerWorkspaceProjectExplorer(output), projectMonitors, nativeScarpTesting, localTestHistory,
+    workspaceScarpTasks, testInspection, testFixtureActions,
     ...registerCompilerNavigation(output),
     vscode.window.onDidChangeWindowState(state => {
       if (state.focused) {
