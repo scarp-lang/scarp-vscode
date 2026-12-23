@@ -33,7 +33,7 @@ function isInput(relativePath: string, includeTestFixtures: boolean): boolean {
   return isProjectManifestName(relativePath) ||
     path.extname(relativePath).toLowerCase() === '.srp' ||
     (includeTestFixtures && path.dirname(relativePath) === 'tests' &&
-      path.extname(relativePath).toLowerCase() === '.stdin');
+      ['.stdin', '.stdout', '.stderr'].includes(path.extname(relativePath).toLowerCase()));
 }
 
 /** Detect rewrites even when a tool restores size/mtime after saving. */
