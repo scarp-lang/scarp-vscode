@@ -34,6 +34,10 @@
   "main": "./dist/src/extension.js",
   "activationEvents": [
     "onLanguage:scarp",
+    "workspaceContains:**/scarp.project",
+    "workspaceContains:**/Scarp.project",
+    "onCommand:scarp.openTestExplorer",
+    "onCommand:scarp.refreshTestExplorer",
     "onCommand:scarp.explainDiagnostic",
     "onCommand:scarp.setupCompiler",
     "onCommand:scarp.manageCompiler",
@@ -79,6 +83,14 @@
       }
     ],
     "commands": [
+      {
+        "command": "scarp.openTestExplorer",
+        "title": "Scarp: Open Native Test Explorer"
+      },
+      {
+        "command": "scarp.refreshTestExplorer",
+        "title": "Scarp: Refresh Native Test Explorer"
+      },
       {
         "command": "scarp.runFile",
         "title": "Scarp: Run Current File",
