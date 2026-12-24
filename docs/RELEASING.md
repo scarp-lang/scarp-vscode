@@ -122,3 +122,5 @@ The manual release workflow now builds the immutable published `v0.0.6-alpha.20`
 Keep the historical v0.0.6-alpha.20 gate and its 28 compatible snippets unchanged. Before packaging the next candidate, the publishing workflow also checks out published v0.0.7-alpha.3 at `44a3bb0a91e67570e46ce058a3f6211f8e5db0f5`, statically verifies all 38 source snippets (including 7 new generic and string starters), compares the official string-operator example output and reruns the trusted Extension Host against that compiler. A separate read-only snippet workflow exercises the same pinned compiler on relevant changes.
 
 These changes do not bump the extension version or authorize a tag, public release, GitHub asset upload or registry upload. A qualification-only dispatch remains opt-in with all publishing inputs false; review its exact source revision before approving any future pre-release.
+
+See the [January 1, 2027 prerelease checklist](january-1-prerelease-checklist.md) for the next proposed compatibility and Extension Host evidence.
