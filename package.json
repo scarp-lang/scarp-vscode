@@ -34,6 +34,18 @@
   "main": "./dist/src/extension.js",
   "activationEvents": [
     "onLanguage:scarp",
+    "workspaceContains:**/scarp.project",
+    "workspaceContains:**/Scarp.project",
+    "onCommand:scarp.openTestExplorer",
+    "onCommand:scarp.refreshTestExplorer",
+    "onCommand:scarp.showTestRunReport",
+    "onCommand:scarp.clearTestRunHistory",
+    "onCommand:scarp.inspectTestReadiness",
+    "onTaskType:scarp-workspace",
+    "onCommand:scarp.openWorkspaceTasks",
+    "onCommand:scarp.inspectTestFixtures",
+    "onCommand:scarp.previewTestSelection",
+    "onCommand:scarp.editTestFixtures",
     "onCommand:scarp.explainDiagnostic",
     "onCommand:scarp.setupCompiler",
     "onCommand:scarp.manageCompiler",
@@ -56,6 +68,30 @@
     "onCommand:scarp.exportNativeObject"
   ],
   "contributes": {
+    "taskDefinitions": [
+      {
+        "type": "scarp-workspace",
+        "required": [
+          "action",
+          "project"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "list-tests",
+              "test"
+            ],
+            "description": "The explicit Scarp workspace action."
+          },
+          "project": {
+            "type": "string",
+            "description": "A verified manifest directory relative to this workspace folder, or . for its root."
+          }
+        }
+      }
+    ],
     "languages": [
       {
         "id": "scarp",
@@ -79,6 +115,42 @@
       }
     ],
     "commands": [
+      {
+        "command": "scarp.openTestExplorer",
+        "title": "Scarp: Open Native Test Explorer"
+      },
+      {
+        "command": "scarp.refreshTestExplorer",
+        "title": "Scarp: Refresh Native Test Explorer"
+      },
+      {
+        "command": "scarp.showTestRunReport",
+        "title": "Scarp: Show Local Test Run History"
+      },
+      {
+        "command": "scarp.clearTestRunHistory",
+        "title": "Scarp: Clear Local Test Run History"
+      },
+      {
+        "command": "scarp.inspectTestReadiness",
+        "title": "Scarp: Inspect Workspace Test Readiness"
+      },
+      {
+        "command": "scarp.openWorkspaceTasks",
+        "title": "Scarp: Open Workspace Tasks"
+      },
+      {
+        "command": "scarp.inspectTestFixtures",
+        "title": "Scarp: Inspect Saved Test Fixtures"
+      },
+      {
+        "command": "scarp.previewTestSelection",
+        "title": "Scarp: Preview Exact Test Selection"
+      },
+      {
+        "command": "scarp.editTestFixtures",
+        "title": "Scarp: Open or Create a Test Fixture"
+      },
       {
         "command": "scarp.runFile",
         "title": "Scarp: Run Current File",
@@ -316,6 +388,12 @@
     "configuration": {
       "title": "Scarp",
       "properties": {
+        "scarp.testing.persistHistory": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Opt in to saving bounded project-relative Scarp Testing history in local VS Code workspace state. Workspace configuration cannot enable this setting. Disabling clears saved history. Compiler output and source text are not stored."
+        },
         "scarp.compilerPath": {
           "type": "string",
           "default": "scarp",

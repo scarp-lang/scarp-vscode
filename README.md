@@ -194,6 +194,13 @@ Unspecified limits use compiler defaults.
 - Unsaved document changes are saved first when invoking manual commands.
 - Native build, native compilation, code completion, AI coding, and debugging are out of scope. Compiler-backed Go to Definition and Find All References are available on v0.0.6-alpha.1+.
 
+## Native Testing and workspace tasks
+
+[Use the Scarp test workbench](docs/testing-workbench.md) to discover project
+tests, inspect exact fixture bytes, preview safe test selections, compare
+recorded runs, and open the built-in Scarp task recipes. Scarp programs run
+only after an explicit Testing or confirmed task action in a trusted workspace.
+
 ## Contributing and testing
 
 Use Node.js 22+, npm and VS Code 1.96+.

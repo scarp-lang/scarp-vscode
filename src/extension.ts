@@ -40,6 +40,13 @@ import { registerScarpEditorProviders } from './editorProviders';
 import { registerNativeObjectExport } from './nativeObjectCommand';
 import { registerWorkspaceImportExplorer } from './editorWorkspaceExplorer';
 import { registerWorkspaceProjectExplorer } from './editorProjectExplorer';
+import { NativeScarpTesting } from './nativeScarpTesting';
+import { registerScarpTestHistory } from './testExplorerHistoryUi';
+import { ScarpWorkspaceTaskProvider } from './workspaceTaskProvider';
+import { NativeTestInspection } from './testExplorerInspection';
+import { ScarpFixtureActions } from './testFixtureActions';
+import { hasDirtyTestDocuments, testProjectAllowed } from './testExplorerWorkspace';
+import { humanTestText } from './testExplorerProtocol';
 import {
   compilerAdvertisesImplicitExec, hasDefaultWorkspaceEntry, implicitExecArgv
 } from './defaultWorkspaceExec';
@@ -524,7 +531,7 @@ async function verifyProject(
  */
 function isProjectTestFixture(root: string, filename: string): boolean {
   return path.dirname(path.relative(root, filename)) === 'tests' &&
-    path.extname(filename).toLowerCase() === '.stdin';
+    ['.stdin', '.stdout', '.stderr'].includes(path.extname(filename).toLowerCase());
 }
 function unsavedProjectInput(
   root: string, includeTestFixtures = false
@@ -1436,6 +1443,83 @@ async function safe(action: () => Promise<void>): Promise<void> {
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Scarp');
   const diagnostics = vscode.languages.createDiagnosticCollection('scarp');
+  const testingServices: {
+    history?: ReturnType<typeof registerScarpTestHistory>;
+    tasks?: ScarpWorkspaceTaskProvider;
+  } = {};
+  const nativeScarpTesting = new NativeScarpTesting({
+    externalTaskBusy: () => testingServices.tasks?.engaged() === true,
+    report: (result, _, snapshot) => testingServices.history?.remember(result, snapshot),
+    makePorts: project => ({
+      windowsPaths: process.platform === 'win32',
+      eligible: identity => {
+        const current = project(identity.id);
+        return current !== undefined && testProjectAllowed(current);
+      },
+      dirty: hasDirtyTestDocuments,
+      compiler: async (identity, signal) => {
+        const current = project(identity.id);
+        if (!current || !testProjectAllowed(current)) {
+          throw new Error('Trust the local Scarp project before invoking its compiler.');
+        }
+        const configuration = vscode.workspace.getConfiguration('scarp', current.rootUri);
+        const epoch = compilerRevision;
+        const compiler = await resolveConfiguredCompiler(
+          configuration.get<string>('compilerPath', 'scarp').trim(),
+          configuration.get<boolean>('autoDiscoverCompiler', true),
+          signal,
+        );
+        if (!testProjectAllowed(current) || epoch !== compilerRevision || signal.aborted) {
+          throw new Error('Scarp test compiler selection changed.');
+        }
+        return { ...compiler, epoch };
+      },
+      snapshot: (identity, signal) => {
+        if (signal.aborted) { throw new Error('Scarp testing was cancelled.'); }
+        return snapshotProjectDisk(identity.root, true, true, signal);
+      },
+      process: async (binary, args, request) => {
+        const current = project(request.project.id);
+        if (!current || !testProjectAllowed(current) || request.signal.aborted) {
+          throw new Error('Scarp project eligibility changed before compiler start.');
+        }
+        const scoped = vscode.workspace.getConfiguration('scarp', current.rootUri);
+        const timeout = scoped.get<number>('checkTimeoutMs', 30000);
+        const protectedTimeout = Number.isFinite(timeout) ? Math.min(120000, Math.max(1000, Math.round(timeout))) : 30000;
+        return executeProcess(binary, args, {
+          cwd: current.root,
+          timeoutMs: request.purpose === 'help' ? 5000 : protectedTimeout,
+          maxOutputBytes: request.purpose === 'help' ? 32768 : 1024 * 1024,
+          signal: request.signal,
+        });
+      },
+      log: (project, message) => output.appendLine(
+        'Scarp Testing (' + (humanTestText(project.label, 100) ?? 'project') + '): ' +
+        (humanTestText(message, 240) ?? 'operation unavailable')
+      ),
+    }),
+  });
+  const workspaceScarpTasks = new ScarpWorkspaceTaskProvider(() => nativeScarpTesting.busy());
+  testingServices.tasks = workspaceScarpTasks;
+  const testInspection = new NativeTestInspection({
+    catalog: () => nativeScarpTesting.currentProjects(),
+    pin: id => nativeScarpTesting.discoveryFor(id),
+    current: (project, result) => nativeScarpTesting.inspectionCurrent(project, result),
+    previewPlan: (project, paths) => nativeScarpTesting.previewSelection(project, paths),
+    refreshView: () => nativeScarpTesting.openNativeView(),
+  });
+  const testFixtureActions = new ScarpFixtureActions({
+    catalog: () => nativeScarpTesting.currentProjects(),
+    current: id => nativeScarpTesting.discoveryFor(id)?.inventory,
+  });
+  const localTestHistory = registerScarpTestHistory(context, {
+    currentProjects: () => nativeScarpTesting.currentProjects(),
+    readiness: () => nativeScarpTesting.readiness(),
+    readinessCapped: () => nativeScarpTesting.readinessCapped(),
+    openNativeView: () => nativeScarpTesting.openNativeView(),
+    rerun: (project, selected) => nativeScarpTesting.rerun(project, selected),
+  }, output);
+  testingServices.history = localTestHistory;
   const owners = new DiagnosticOwners<vscode.Diagnostic>();
   const projectMonitors = new ProjectWatchRegistry(
     (root, pattern, changed) => {
@@ -1732,7 +1816,8 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => builtinCache.clear()),
     registerFileActionCodeLens(), ...registerScarpEditorProviders(),
     registerWorkspaceImportExplorer(output),
-    registerWorkspaceProjectExplorer(output), projectMonitors,
+    registerWorkspaceProjectExplorer(output), projectMonitors, nativeScarpTesting, localTestHistory,
+    workspaceScarpTasks, testInspection, testFixtureActions,
     ...registerCompilerNavigation(output),
     vscode.window.onDidChangeWindowState(state => {
       if (state.focused) {
