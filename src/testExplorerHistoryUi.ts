@@ -5,7 +5,7 @@
  */
 import * as vscode from 'vscode';
 import {
-  TEST_HISTORY_KEY, ScarpTestHistory, safeSnapshotFingerprint, type RunNote
+  ScarpTestHistory, safeSnapshotFingerprint, type RunNote
 } from './testExplorerHistory';
 import type { ProjectCompletion } from './testExplorerCoordinator';
 import type { ProjectDiskSnapshot } from './projectDiskSnapshot';

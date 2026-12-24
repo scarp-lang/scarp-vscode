@@ -3,7 +3,6 @@
  * manifests; the Scarp process starts when a project is expanded or upon
  * explicit Refresh/Run, and only for trusted workspace roots.
  */
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
   ScarpTestCoordinator, TestOperationError, type DiscoveryResult, type ProjectCompletion,

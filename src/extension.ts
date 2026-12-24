@@ -1443,11 +1443,13 @@ async function safe(action: () => Promise<void>): Promise<void> {
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Scarp');
   const diagnostics = vscode.languages.createDiagnosticCollection('scarp');
-  let localTestHistory: ReturnType<typeof registerScarpTestHistory> | undefined;
-  let workspaceScarpTasks: ScarpWorkspaceTaskProvider | undefined;
+  const testingServices: {
+    history?: ReturnType<typeof registerScarpTestHistory>;
+    tasks?: ScarpWorkspaceTaskProvider;
+  } = {};
   const nativeScarpTesting = new NativeScarpTesting({
-    externalTaskBusy: () => workspaceScarpTasks?.engaged() === true,
-    report: (result, _, snapshot) => localTestHistory?.remember(result, snapshot),
+    externalTaskBusy: () => testingServices.tasks?.engaged() === true,
+    report: (result, _, snapshot) => testingServices.history?.remember(result, snapshot),
     makePorts: project => ({
       windowsPaths: process.platform === 'win32',
       eligible: identity => {
@@ -1497,7 +1499,8 @@ export function activate(context: vscode.ExtensionContext): void {
       ),
     }),
   });
-  workspaceScarpTasks = new ScarpWorkspaceTaskProvider(() => nativeScarpTesting.busy());
+  const workspaceScarpTasks = new ScarpWorkspaceTaskProvider(() => nativeScarpTesting.busy());
+  testingServices.tasks = workspaceScarpTasks;
   const testInspection = new NativeTestInspection({
     catalog: () => nativeScarpTesting.currentProjects(),
     pin: id => nativeScarpTesting.discoveryFor(id),
@@ -1509,13 +1512,14 @@ export function activate(context: vscode.ExtensionContext): void {
     catalog: () => nativeScarpTesting.currentProjects(),
     current: id => nativeScarpTesting.discoveryFor(id)?.inventory,
   });
-  localTestHistory = registerScarpTestHistory(context, {
+  const localTestHistory = registerScarpTestHistory(context, {
     currentProjects: () => nativeScarpTesting.currentProjects(),
     readiness: () => nativeScarpTesting.readiness(),
     readinessCapped: () => nativeScarpTesting.readinessCapped(),
     openNativeView: () => nativeScarpTesting.openNativeView(),
     rerun: (project, selected) => nativeScarpTesting.rerun(project, selected),
   }, output);
+  testingServices.history = localTestHistory;
   const owners = new DiagnosticOwners<vscode.Diagnostic>();
   const projectMonitors = new ProjectWatchRegistry(
     (root, pattern, changed) => {
