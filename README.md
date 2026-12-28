@@ -4,6 +4,12 @@ Official Visual Studio Code extension for the [Scarp language](https://github.co
 
 > Never publish a stable extension until the Scarp programming language/compiler publishes its first verified stable release.
 
+## Published pre-release vs. development builds
+
+The current [Scarp Compiler & Runner v0.1.7 pre-release](https://github.com/scarp-lang/scarp-vscode/releases/tag/v0.1.7) provides a GitHub VSIX. See the [published v0.1.7 notes](docs/releases/v0.1.7-public.md) for shipped features. In particular, source-branch documentation for the native test workbench is not a claim that the v0.1.7 VSIX includes it.
+
+The extension and the compiler have independent versions. The current [Scarp compiler v0.0.9-alpha.2 pre-release](https://github.com/scarp-lang/scarp/releases/tag/v0.0.9-alpha.2) is a separate download. Installing either pre-release does not automatically install or update the other.
+
 ## Implemented
 
 - **Compiler-free structural editing (development only):** native folding for Scarp blocks, comments, imports and regions; Expand Selection for nested expressions; verified local import links inside trusted workspace roots. Static editor assistance has bounded input size and never runs the compiler. Import links reject missing files and symlink escapes; Restricted Mode hides filesystem navigation while retaining folding and selection.
@@ -101,11 +107,7 @@ Official Visual Studio Code extension for the [Scarp language](https://github.co
 
 **Outline navigation** is intentionally limited to file-scope declarations. It uses a tolerant editor scanner; definitive syntax and semantics remain the official compiler's responsibility. Local variables are not shown in the Outline. No compiler installation or workspace trust is needed to navigate a document.
 
-**Not yet supported:** native executable compilation, project builds that emit executables, package registries or dependency management. Scarp compiler v0.0.5-alpha.4 supports interpreter-backed project creation, static verification and launching only. No fictional implementation is provided.
-
-The latest **published** experimental pre-release is [v0.1.5](https://github.com/scarp-lang/scarp-vscode/releases/tag/v0.1.5). On 2026-11-12 the guarded publishing workflow passed, with the verified VSIX attached to GitHub Releases and both Visual Studio Marketplace and Open VSX publishing steps reporting success. [Read the v0.1.5 release notes](docs/releases/v0.1.5-public.md).
-
-**Next planned experimental version:** v0.1.6 is in development, beginning with native static signature help for the 18 published Scarp built-ins and a new numeric VSIX package version. CI retains separate published compiler alpha.1–alpha.7 regression suites and real trusted/Restricted Mode editor tests. No v0.1.6 GitHub release or registry publication has been approved or initiated.
+**Extension scope:** Run and Verify invoke the installed compiler. Experimental object export does not link or launch a native executable. The extension does not manage package registries or project dependencies.
 
 ## Install and run
 
@@ -192,9 +194,9 @@ Unspecified limits use compiler defaults.
 - **Verify on save safety:** disabled by default; only works in trusted workspaces, with saved local `.srp` files, and on compilers supporting non-executing `verify` (v0.0.5-alpha.3+). Older compilers are skipped, never silently executed.
 - Save events are coalesced for 300 ms per file and serialized. Errors update Problems and the Scarp Output channel without intrusive notifications; manual **Verify Current File** retains its existing behavior.
 - Unsaved document changes are saved first when invoking manual commands.
-- Native build, native compilation, code completion, AI coding, and debugging are out of scope. Compiler-backed Go to Definition and Find All References are available on v0.0.6-alpha.1+.
+- Native build, native compilation, project-wide semantic completion, AI coding, and debugging are out of scope. Compiler-backed Go to Definition and Find All References are available on v0.0.6-alpha.1+.
 
-## Native Testing and workspace tasks
+## Native Testing and workspace tasks (development source)
 
 [Use the Scarp test workbench](docs/testing-workbench.md) to discover project
 tests, inspect exact fixture bytes, preview safe test selections, compare
